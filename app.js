@@ -495,6 +495,7 @@ const dom = {
   menuRowsContainer: document.getElementById("menu-rows-container"),
   btnAddMenuRow: document.getElementById("btn-add-menu-row"),
   formNote: document.getElementById("form-note"),
+  formErrorBox: document.getElementById("form-error-box"),
   btnSubmitRestaurant: document.getElementById("btn-submit-restaurant"),
 
   categoryModal: document.getElementById("category-modal"),
@@ -777,28 +778,47 @@ function handleFirestoreWriteError(err, actionLabel) {
   console.error(`${actionLabel}失敗：`, err);
   if (err?.code === "permission-denied") {
     const email = state.user?.email || "";
+    const uid = state.user?.uid || "";
+    const verified = state.user?.emailVerified;
+    const lowerEmail = email.toLowerCase();
+
     showStatusBanner(
-      "雲端寫入權限被拒（Firestore Rules 尚未綁定你的帳號）",
-      `請確認 Firebase Console 的 firestore.rules 中 isOwner() 的 Email 已設為「${email}」並點擊發佈。`,
+      "雲端寫入權限被拒（Firestore Rules 尚未放行此帳號）",
+      `目前登入 Email：${email || "(無)"}（verified: ${verified}）｜UID：${uid}。請確認 Firebase Console 的 firestore.rules 中 isOwner() 已設為全小寫「${lowerEmail}」並按下「發佈」。`,
       email
         ? [
             {
-              label: `複製我的 Email（${email}）`,
+              label: `複製小寫 Email（${lowerEmail}）`,
               className: "btn btn-primary btn-sm",
               onClick: async () => {
                 try {
-                  await navigator.clipboard.writeText(email);
-                  showToast("已複製 Email！請貼入 firestore.rules 並發佈。", "success");
+                  await navigator.clipboard.writeText(lowerEmail);
+                  showToast("已複製小寫 Email！請貼入 firestore.rules 並按發佈。", "success");
                 } catch {
-                  showToast(`你的 Email：${email}`);
+                  showToast(`你的 Email：${lowerEmail}`);
                 }
               },
             },
           ]
         : []
     );
-    showToast("權限不足：請確認 firestore.rules 已填入你的登入 Email。", "error");
+
+    if (dom.formErrorBox && !dom.restaurantModal.hidden) {
+      dom.formErrorBox.innerHTML = `
+        <strong>⚠️ Firestore 拒絕寫入（permission-denied）</strong>
+        <div>目前登入 Email：<code>${escapeHtml(lowerEmail || "(無)")}</code>（已驗證：<code>${escapeHtml(String(verified))}</code>）</div>
+        <div>帳號 UID：<code>${escapeHtml(uid || "(無)")}</code></div>
+        <div>請檢查 Firebase Console → Firestore Database → Rules 的 <code>isOwner()</code> 是否已填入完全一致的<strong>全小寫 Email</strong> 並點擊右上角「發佈」。</div>
+      `;
+      dom.formErrorBox.hidden = false;
+    }
+
+    showToast("權限不足：請確認 firestore.rules 已填入你的全小寫 Email 並按下發佈。", "error");
   } else {
+    if (dom.formErrorBox && !dom.restaurantModal.hidden) {
+      dom.formErrorBox.textContent = `${actionLabel}失敗（${err?.code || "unknown"}）：${err?.message || "請稍後再試"}`;
+      dom.formErrorBox.hidden = false;
+    }
     showToast(`${actionLabel}失敗，請稍後再試。`, "error");
   }
 }
@@ -808,6 +828,9 @@ async function ensureCategoryInCloud(categoryName) {
   if (!clean) return;
   if (!state.categories.includes(clean)) {
     state.categories.push(clean);
+  }
+  if (DEFAULT_CATEGORIES.includes(clean)) {
+    return;
   }
   if (state.syncMode === "live" && state.user && !state.cloudCategoryDocs.has(clean)) {
     const { fsMod } = state.fb;
@@ -1679,6 +1702,10 @@ function openRestaurantModal(editingRestaurant = null) {
 
   dom.formNewCategory.value = "";
   dom.menuRowsContainer.innerHTML = "";
+  if (dom.formErrorBox) {
+    dom.formErrorBox.hidden = true;
+    dom.formErrorBox.textContent = "";
+  }
 
   if (editingRestaurant) {
     dom.restaurantModalTitle.textContent = "編輯口袋餐廳";
@@ -1759,6 +1786,11 @@ async function handleRestaurantFormSubmit(e) {
   if (menuItems.length > 50) {
     showToast("單家餐廳最多可收錄 50 項菜單品項。", "error");
     return;
+  }
+
+  if (dom.formErrorBox) {
+    dom.formErrorBox.hidden = true;
+    dom.formErrorBox.textContent = "";
   }
 
   dom.btnSubmitRestaurant.disabled = true;

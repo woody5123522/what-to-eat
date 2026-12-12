@@ -22,7 +22,7 @@ service cloud.firestore {
     function isOwner() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email == "REPLACE_WITH_YOUR_GMAIL@gmail.com";
+        && request.auth.token.email.lower() == "replace_with_your_gmail@gmail.com";
     }
 
     function isValidHttpUrlOrEmpty(url) {

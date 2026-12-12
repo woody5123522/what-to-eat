@@ -13,7 +13,12 @@
     content="幫你快速決定每一餐要吃什麼！支援依餐點種類與價格分類篩選，提供幸運大轉盤與趣味拉霸機雙重互動抽籤，完整收錄菜單價格並一鍵跳轉 Google 地圖。"
   />
   <meta name="theme-color" content="#FAF6F0" />
-  <link rel="stylesheet" href="./styles.css?v=20261212-1" />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='12' fill='%23E25B2D'/%3E%3Cpath d='M9 19C9 24.5 13 28 18 28C23 28 27 24.5 27 19H9Z' fill='%23FFFDF9'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="./styles.css?v=20261212-2" />
 </head>
 <body>
   <!-- 慶祝彩紙畫布（抽中時短暫顯示） -->
@@ -526,6 +531,8 @@
           ></textarea>
         </div>
 
+        <div id="form-error-box" class="form-error-box" hidden role="alert"></div>
+
         <div class="form-actions">
           <button type="button" class="btn btn-outline btn-lg" data-close-modal="restaurant-modal">取消</button>
           <button type="submit" id="btn-submit-restaurant" class="btn btn-primary btn-lg">
@@ -565,6 +572,6 @@
   <!-- Toast 通知容器 -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-  <script type="module" src="./app.js?v=20261212-1"></script>
+  <script type="module" src="./app.js?v=20261212-2"></script>
 </body>
 </html>
