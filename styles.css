@@ -551,13 +551,15 @@ button {
   color: var(--text-muted);
 }
 
-/* 價格分類兩段＋全部大按鈕 */
+/* 地區、時段、價格分類三段大按鈕 */
+.segment-buttons,
 .price-buttons {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
+.segment-btn,
 .price-btn {
   min-height: 54px;
   padding: 12px 16px;
@@ -570,10 +572,12 @@ button {
   transition: all var(--transition-fast);
 }
 
+.segment-btn:hover,
 .price-btn:hover {
   background-color: var(--bg-soft);
 }
 
+.segment-btn.is-active,
 .price-btn.is-active {
   background-color: var(--text-primary);
   border-color: var(--text-primary);
@@ -889,7 +893,11 @@ button {
 .slot-sub-reels {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
+}
+
+.slot-sub-reels-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .slot-sub-box {
@@ -1186,6 +1194,10 @@ button {
   gap: 12px;
 }
 
+.list-toolbar-4 {
+  grid-template-columns: 1fr;
+}
+
 .search-box {
   position: relative;
 }
@@ -1207,6 +1219,10 @@ button {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+.list-select-group-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .restaurant-grid {
@@ -1246,6 +1262,26 @@ button {
   border-radius: var(--radius-pill);
   font-size: 0.9rem;
   font-weight: 800;
+}
+
+.badge-region-zhubei {
+  background-color: #e6f1fc;
+  color: #16558f;
+}
+
+.badge-region-sanxia {
+  background-color: #e5f5f2;
+  color: #12665c;
+}
+
+.badge-time-breakfast {
+  background-color: #fff3d1;
+  color: #8a5505;
+}
+
+.badge-time-lunch-dinner {
+  background-color: #eceef5;
+  color: #364159;
 }
 
 .badge-category {
@@ -1792,11 +1828,17 @@ button {
     grid-template-columns: 1fr;
   }
 
+  .segment-buttons,
   .price-buttons {
     grid-template-columns: 1fr;
   }
 
-  .list-select-group {
+  .slot-sub-reels-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .list-select-group,
+  .list-select-group-4 {
     grid-template-columns: 1fr;
   }
 

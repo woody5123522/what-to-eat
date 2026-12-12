@@ -2,15 +2,16 @@
  * ============================================================================
  * What to Eat（今天吃什麼）— 前端核心邏輯 (app.js)
  * ============================================================================
- * - 架構：原生 ES Module + Firebase Web SDK v10.12.2（Firestore + Auth + App Check）
- * - 模式 A 權限：
- *     * 公開唯讀：免登入即可瀏覽口袋餐廳、看菜單價格、玩轉盤＆拉霸抽籤。
- *     * 站主寫入：點選「站主登入」（Google 登入）後可新增／編輯／刪除餐廳與種類，
- *       實際寫入安全性由 Cloud Firestore Security Rules 強制驗證單一擁有者。
- * - 資安合規（OWASP Top 10 & 隱私預設）：
- *     * 零訪客追蹤、零第三方字型 CDN、零非必要 Cookie / localStorage
- *     * 所有動態內容均經 escapeHtml 編碼，杜絕 XSS
- *     * 所有外部連結（Google Maps）皆經 http/https 協定白名單驗證並附 noopener noreferrer
+ * - 分類架構：
+ *     * 地區（region）：竹北 / 三峽
+ *     * 用餐時段（mealTime）：早餐 / 午晚餐
+ *     * 餐點種類（foodType）：麵食 / 飯食 / 炸物（精簡大類，亦可自訂）
+ *     * 價格分類（priceTier）：$150 以下 / $150 – $300
+ * - Firestore 相容編碼：
+ *     * 將「地區|時段|種類」（如 `竹北|午晚餐|飯食`）存於原有 `category` 欄位，
+ *       無需修改 Firebase Console 既有的 `firestore.rules` 即可立即生效。
+ *     * 偵測到雲端有舊格式餐廳時，會先依店名／舊分類／菜單關鍵字自動對應顯示，
+ *       並在站主登入狀態下自動將舊資料同步更新為新分類寫回 Firestore。
  */
 
 import {
@@ -26,8 +27,43 @@ const FIREBASE_SDK_VERSION = "10.12.2";
 const FIREBASE_CDN_BASE = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`;
 
 // ============================================================================
-// 1. 常數、價格分類與預設範例資料
+// 1. 常數、分類定義與範例資料
 // ============================================================================
+const REGIONS = ["竹北", "三峽"];
+const MEAL_TIMES = ["早餐", "午晚餐"];
+const DEFAULT_CATEGORIES = ["麵食", "飯食", "炸物"];
+
+const LEGACY_CATEGORY_NAMES = new Set([
+  "台式小吃",
+  "便當快餐",
+  "麵食水餃",
+  "日式料理",
+  "韓式料理",
+  "鍋物小火鍋",
+  "早午餐輕食",
+  "義式西餐",
+  "速食炸物",
+  "飲料甜點",
+  "泰式",
+  "泰式料理",
+  "西式",
+  "西式麵食",
+  "義大利麵",
+  "義式",
+  "日式",
+  "韓式",
+  "中式",
+  "港式",
+  "美式",
+  "越式",
+  "早午餐",
+  "早餐",
+  "午晚餐",
+  "便當",
+  "小吃",
+  "速食",
+]);
+
 const PRICE_TIERS = {
   under150: {
     id: "under150",
@@ -43,20 +79,6 @@ const PRICE_TIERS = {
   },
 };
 
-const DEFAULT_CATEGORIES = [
-  "台式小吃",
-  "便當快餐",
-  "麵食水餃",
-  "日式料理",
-  "韓式料理",
-  "鍋物小火鍋",
-  "早午餐輕食",
-  "義式西餐",
-  "速食炸物",
-  "飲料甜點",
-];
-
-// 溫暖明亮的轉盤扇形配色（高對比、淺色系耐看）
 const WHEEL_PALETTE = [
   "#FFCCB3",
   "#FFE3A3",
@@ -74,9 +96,12 @@ const DEMO_RESTAURANTS = [
   {
     id: "demo-1",
     name: "阿明招牌排骨便當",
-    category: "便當快餐",
+    region: "竹北",
+    mealTime: "午晚餐",
+    foodType: "飯食",
+    category: "竹北|午晚餐|飯食",
     priceTier: "under150",
-    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E6%8E%92%E9%AA%A8%E4%BE%BF%E7%95%B6",
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E7%AB%B9%E5%8C%97%20%E6%8E%92%E9%AA%A8%E4%BE%BF%E7%95%B6",
     menuItems: [
       { item: "古早味炸排骨飯", price: "115" },
       { item: "香酥雞腿飯", price: "125" },
@@ -87,137 +112,277 @@ const DEMO_RESTAURANTS = [
   {
     id: "demo-2",
     name: "巷口老張牛肉麵",
-    category: "麵食水餃",
+    region: "三峽",
+    mealTime: "午晚餐",
+    foodType: "麵食",
+    category: "三峽|午晚餐|麵食",
     priceTier: "150to300",
-    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E7%89%9B%E8%82%89%E9%BA%B5",
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E4%B8%89%E5%B3%BD%20%E7%89%9B%E8%82%89%E9%BA%B5",
     menuItems: [
       { item: "紅燒半筋半肉麵", price: "210" },
       { item: "清燉牛肉麵", price: "180" },
       { item: "高麗菜鮮肉水餃（10 顆）", price: "85" },
-      { item: "綜合滷味拼盤", price: "90" },
     ],
     note: "免費加湯加酸菜，麵條可選寬麵或拉麵。",
   },
   {
     id: "demo-3",
-    name: "金黃滷肉飯小吃攤",
-    category: "台式小吃",
+    name: "晨光手作蛋餅吐司",
+    region: "三峽",
+    mealTime: "早餐",
+    foodType: "麵食",
+    category: "三峽|早餐|麵食",
     priceTier: "under150",
-    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E6%BB%B7%E8%82%89%E9%A3%AF",
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E4%B8%89%E5%B3%BD%20%E6%97%A9%E9%A4%90%E5%BA%97",
     menuItems: [
-      { item: "招牌滷肉飯（大）", price: "50" },
-      { item: "蒜泥白肉", price: "65" },
-      { item: "燙青菜", price: "40" },
-      { item: "貢丸蛋花湯", price: "45" },
+      { item: "酥皮起司蛋餅", price: "60" },
+      { item: "黑胡椒鐵板麵加蛋", price: "75" },
+      { item: "鮮奶茶（大）", price: "45" },
     ],
-    note: "百元出頭就能吃超飽，出餐速度快。",
+    note: "營業到下午 1 點，蛋餅現煎外酥內軟。",
   },
   {
     id: "demo-4",
-    name: "匠心豚骨拉麵屋",
-    category: "日式料理",
-    priceTier: "150to300",
-    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E8%B1%9A%E9%AA%A8%E6%8B%89%E9%BA%B5",
+    name: "竹北手作紫米飯糰",
+    region: "竹北",
+    mealTime: "早餐",
+    foodType: "飯食",
+    category: "竹北|早餐|飯食",
+    priceTier: "under150",
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E7%AB%B9%E5%8C%97%20%E9%A3%AF%E7%B3%B0",
     menuItems: [
-      { item: "濃厚豚骨叉燒拉麵", price: "240" },
-      { item: "黑蒜油豚骨拉麵", price: "260" },
-      { item: "炙燒叉燒飯", price: "95" },
-      { item: "溏心蛋", price: "35" },
+      { item: "招牌滷蛋肉鬆紫米飯糰", price: "55" },
+      { item: "鮪魚起司飯糰", price: "65" },
+      { item: "無糖豆漿（大）", price: "25" },
     ],
-    note: "可客製湯頭濃淡與麵條硬度，內用可免費加半球麵。",
+    note: "份量紮實，吃一顆撐到中午。",
   },
   {
     id: "demo-5",
-    name: "首爾街頭石鍋拌飯",
-    category: "韓式料理",
-    priceTier: "150to300",
-    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E7%9F%B3%E9%8D%8B%E6%8B%8C%E9%A3%AF",
+    name: "金脆現炸厚切雞排",
+    region: "三峽",
+    mealTime: "午晚餐",
+    foodType: "炸物",
+    category: "三峽|午晚餐|炸物",
+    priceTier: "under150",
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E4%B8%89%E5%B3%BD%20%E9%9B%9E%E6%8E%92",
     menuItems: [
-      { item: "牛肉石鍋拌飯", price: "190" },
-      { item: "泡菜起司豆腐鍋", price: "210" },
-      { item: "辣炒年糕", price: "120" },
+      { item: "招牌厚切雞排", price: "90" },
+      { item: "無骨鹽酥雞", price: "65" },
+      { item: "手工甜不辣", price: "40" },
     ],
-    note: "附三樣韓式小菜可續一次，鍋巴香脆好吃。",
+    note: "現點現炸，可選梅粉或蒜味胡椒。",
   },
   {
     id: "demo-6",
-    name: "暖心平價個人小火鍋",
-    category: "鍋物小火鍋",
+    name: "匠心豚骨拉麵屋",
+    region: "竹北",
+    mealTime: "午晚餐",
+    foodType: "麵食",
+    category: "竹北|午晚餐|麵食",
     priceTier: "150to300",
-    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E8%87%AD%E8%87%AD%E9%8D%8B",
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E7%AB%B9%E5%8C%97%20%E6%8B%89%E9%BA%B5",
     menuItems: [
-      { item: "大腸臭臭鍋", price: "170" },
-      { item: "牛奶起司豬肉鍋", price: "200" },
-      { item: "麻辣鴨血鍋", price: "190" },
+      { item: "濃厚豚骨叉燒拉麵", price: "240" },
+      { item: "黑蒜油豚骨拉麵", price: "260" },
+      { item: "溏心蛋", price: "35" },
     ],
-    note: "內用白飯、飲料、冰淇淋無限享用。",
+    note: "內用可免費加半球麵，湯頭濃淡可客製。",
   },
   {
     id: "demo-7",
-    name: "晨光手作吐司早午餐",
-    category: "早午餐輕食",
+    name: "北大泰式打拋豬飯",
+    region: "三峽",
+    mealTime: "午晚餐",
+    foodType: "飯食",
+    category: "三峽|午晚餐|飯食",
     priceTier: "under150",
-    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E6%97%A9%E5%8D%88%E9%A4%90",
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E4%B8%89%E5%B3%BD%20%E6%89%93%E6%8B%8B%E8%B1%AC",
     menuItems: [
-      { item: "花生厚切豬排吐司", price: "85" },
-      { item: "酥皮起司蛋餅", price: "60" },
-      { item: "鮮奶茶（大）", price: "45" },
+      { item: "泰式打拋豬飯（附荷包蛋）", price: "120" },
+      { item: "綠咖哩雞肉飯", price: "145" },
+      { item: "泰式奶茶", price: "50" },
     ],
-    note: "營業到下午 2 點，吐司現烤酥脆。",
+    note: "辣度可調整，非常下飯。",
   },
   {
     id: "demo-8",
-    name: "義巷奶油義大利麵",
-    category: "義式西餐",
+    name: "竹北酥脆美式炸雞",
+    region: "竹北",
+    mealTime: "午晚餐",
+    foodType: "炸物",
+    category: "竹北|午晚餐|炸物",
     priceTier: "150to300",
-    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E7%BE%A9%E5%A4%A7%E5%88%A9%E9%BA%B5",
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=%E7%AB%B9%E5%8C%97%20%E7%82%B8%E9%9B%9E",
     menuItems: [
-      { item: "白醬培根野菇義大利麵", price: "195" },
-      { item: "青醬嫩雞燉飯", price: "220" },
-      { item: "升級套餐（濃湯＋麵包＋紅茶）", price: "65" },
+      { item: "無骨炸雞腿餐（附薯條＋飲料）", price: "195" },
+      { item: "洋蔥圈", price: "65" },
+      { item: "蜂蜜芥末雞塊（8塊）", price: "110" },
     ],
-    note: "醬汁濃郁份量足，適合想吃西餐的時候。",
+    note: "剛炸起來皮脆多汁，適合想吃炸物解饞。",
   },
 ];
 
 // ============================================================================
-// 2. 應用程式全域狀態
+// 2. 新版分類編碼與舊資料智慧對應引擎（地區 × 時段 × 麵食/飯食/炸物）
+// ============================================================================
+function encodeStructuredCategory(region, mealTime, foodType) {
+  const safeRegion = REGIONS.includes(region) ? region : "竹北";
+  const safeTime = MEAL_TIMES.includes(mealTime) ? mealTime : "午晚餐";
+  const safeFood = String(foodType || "飯食").replace(/\|/g, "").trim().slice(0, 12) || "飯食";
+  return `${safeRegion}|${safeTime}|${safeFood}`;
+}
+
+function detectRegionFromText(text) {
+  const t = String(text || "");
+  if (/三峽|北大|學勤|大德|國慶|三樹|恩主公|台北大學|臺北大學|大義路|復興路/.test(t)) {
+    return { region: "三峽", guessed: false };
+  }
+  if (/竹北|新竹|光明|文興|博愛|自強|勝利|縣政|嘉豐|六家|竹科/.test(t)) {
+    return { region: "竹北", guessed: false };
+  }
+  // 預設先歸在三峽（使用者可直接在卡片上一鍵切換成竹北）
+  return { region: "三峽", guessed: true };
+}
+
+function detectMealTimeFromText(oldCategory, fullText) {
+  if (oldCategory === "早餐" || oldCategory === "早午餐輕食" || oldCategory === "早午餐") {
+    return "早餐";
+  }
+  if (
+    /早餐|早午餐|蛋餅|吐司|三明治|豆漿|燒餅|油條|飯糰|美而美|麥味登|拉亞|弘爺|晨間|早安|永和豆漿|蘿蔔糕/.test(
+      fullText
+    )
+  ) {
+    return "早餐";
+  }
+  return "午晚餐";
+}
+
+function matchFoodTypeKeyword(text) {
+  const t = String(text || "");
+  if (
+    /炸物|炸雞|鹹酥雞|鹽酥雞|雞排|麥當勞|肯德基|kfc|摩斯|漢堡王|胖老爹|頂呱呱|派克|繼光|唐揚|天婦羅|薯條|薯餅|雞塊|可樂餅|甜不辣|酥炸|卡拉雞/i.test(
+      t
+    )
+  ) {
+    return "炸物";
+  }
+  if (
+    /麵|拉麵|義大利麵|義麵|烏龍|米粉|冬粉|河粉|粄條|意麵|陽春麵|牛肉麵|乾麵|涼麵|拌麵|湯麵|鍋燒|水餃|煎餃|鍋貼|炒麵|鐵板麵|蛋餅|吐司|漢堡|三明治|蔥油餅|燒餅|包子|饅頭|披薩|pasta/i.test(
+      t
+    )
+  ) {
+    return "麵食";
+  }
+  if (
+    /飯|便當|丼|咖哩|燉飯|炒飯|滷肉|魯肉|雞肉飯|排骨|雞腿|控肉|燴飯|拌飯|打拋|泰式|燒臘|壽司|粥|飯糰|鍋|牛排|簡餐/.test(
+      t
+    )
+  ) {
+    return "飯食";
+  }
+  return "";
+}
+
+function classifyRestaurantRecord(raw) {
+  const rawCat = String(raw.category || "").trim();
+  const menuText = (raw.menuItems || []).map((m) => `${m.item || ""}`).join(" ");
+  const fullText = `${raw.name || ""} ${rawCat} ${menuText} ${raw.note || ""}`;
+
+  // 已符合新格式「地區|時段|種類」
+  const parts = rawCat.split("|").map((s) => s.trim());
+  if (parts.length === 3 && REGIONS.includes(parts[0]) && MEAL_TIMES.includes(parts[1]) && parts[2]) {
+    return {
+      region: parts[0],
+      mealTime: parts[1],
+      foodType: parts[2],
+      encodedCategory: encodeStructuredCategory(parts[0], parts[1], parts[2]),
+      needsMigration: false,
+      regionGuessed: false,
+    };
+  }
+
+  // 2段格式（時段|種類）或其他舊格式 → 自動智慧對應
+  let regionInfo = detectRegionFromText(`${raw.name || ""} ${raw.note || ""} ${raw.mapUrl || ""}`);
+  let mealTime = detectMealTimeFromText(rawCat, fullText);
+  let foodType = "";
+
+  if (parts.length === 2 && MEAL_TIMES.includes(parts[0]) && parts[1]) {
+    mealTime = parts[0];
+    foodType = DEFAULT_CATEGORIES.includes(parts[1])
+      ? parts[1]
+      : matchFoodTypeKeyword(parts[1]) || parts[1];
+  } else if (DEFAULT_CATEGORIES.includes(rawCat)) {
+    foodType = rawCat;
+  } else {
+    // 優先序：1. 店名關鍵字 → 2. 舊分類對應 → 3. 菜單與備註關鍵字 → 4. 預設值
+    foodType = matchFoodTypeKeyword(raw.name || "");
+    if (!foodType) {
+      if (rawCat === "速食炸物") foodType = "炸物";
+      else if (rawCat === "麵食水餃") foodType = "麵食";
+      else if (rawCat === "便當快餐") foodType = "飯食";
+    }
+    if (!foodType) {
+      foodType = matchFoodTypeKeyword(`${menuText} ${raw.note || ""}`);
+    }
+    if (!foodType) {
+      foodType = mealTime === "早餐" ? "麵食" : "飯食";
+    }
+  }
+
+  return {
+    region: regionInfo.region,
+    mealTime,
+    foodType,
+    encodedCategory: encodeStructuredCategory(regionInfo.region, mealTime, foodType),
+    needsMigration: true,
+    regionGuessed: regionInfo.guessed,
+  };
+}
+
+// ============================================================================
+// 3. 應用程式全域狀態
 // ============================================================================
 const state = {
-  // Firebase 實例與模組參考
   fb: null,
   db: null,
   auth: null,
   user: null,
   syncMode: "loading", // "loading" | "live" | "demo"
+  migrationAttempted: false,
 
-  // 資料
   restaurants: [],
-  categories: [...DEFAULT_CATEGORIES], // 字串清單（合併雲端＋已使用種類）
+  categories: [...DEFAULT_CATEGORIES], // 大類：麵食、飯食、炸物 (+ 自訂)
   cloudCategoryDocs: new Map(), // categoryName -> docId
+  legacyCategoryDocIds: [], // 需清理的舊版細分種類文件 ID
 
-  // 抽籤互動設定
+  // 抽籤篩選設定
   drawMode: "restaurant", // "restaurant" | "category"
   machineType: "wheel", // "wheel" | "slot"
+  selectedRegion: "all", // "all" | "竹北" | "三峽"
+  selectedMealTime: "all", // "all" | "早餐" | "午晚餐"
   selectedPrice: "all", // "all" | "under150" | "150to300"
-  selectedCategories: new Set(), // 空集合在「抽餐廳」代表全部種類；「只抽種類」預設全選
+  selectedCategories: new Set(),
   excludeLast: true,
   soundEnabled: true,
 
-  // 轉盤／拉霸動畫狀態
+  // 轉盤／拉霸狀態
   isSpinning: false,
   wheelAngle: 0,
   lastDrawnKey: null,
-  lastResult: null, // { type: "restaurant" | "category", data: ... }
+  lastResult: null,
 
-  // 清單檢索篩選
+  // 清單篩選
   listSearch: "",
+  listRegion: "all",
+  listMealTime: "all",
   listCategory: "all",
   listPrice: "all",
 };
 
 // ============================================================================
-// 3. 安全工具函式（XSS 防護與 URL 協定白名單）
+// 4. 安全工具函式（XSS 防護與 URL 協定白名單）
 // ============================================================================
 function escapeHtml(value) {
   if (value === null || value === undefined) return "";
@@ -247,7 +412,7 @@ function sanitizeHttpUrl(rawUrl) {
 function getSafeMapLink(restaurant) {
   const safe = sanitizeHttpUrl(restaurant?.mapUrl || "");
   if (safe) return safe;
-  const q = encodeURIComponent(restaurant?.name || "");
+  const q = encodeURIComponent(`${restaurant?.region || ""} ${restaurant?.name || ""}`.trim());
   return `https://www.google.com/maps/search/?api=1&query=${q}`;
 }
 
@@ -263,8 +428,27 @@ function getPriceMeta(tier) {
   return PRICE_TIERS[tier] || PRICE_TIERS.under150;
 }
 
+function getRegionBadgeHtml(region) {
+  const cls = region === "竹北" ? "badge-region-zhubei" : "badge-region-sanxia";
+  return `<span class="badge ${cls}">📍 ${escapeHtml(region)}</span>`;
+}
+
+function getMealTimeBadgeHtml(mealTime) {
+  const isBreakfast = mealTime === "早餐";
+  const cls = isBreakfast ? "badge-time-breakfast" : "badge-time-lunch-dinner";
+  const icon = isBreakfast ? "☀️" : "🌙";
+  return `<span class="badge ${cls}">${icon} ${escapeHtml(mealTime)}</span>`;
+}
+
+function getFoodTypeLabel(foodType) {
+  if (foodType === "麵食") return "🍜 麵食";
+  if (foodType === "飯食") return "🍚 飯食";
+  if (foodType === "炸物") return "🍗 炸物";
+  return foodType;
+}
+
 // ============================================================================
-// 4. Web Audio 輕量合成音效引擎（零外連音檔）
+// 5. Web Audio 輕量合成音效引擎
 // ============================================================================
 let audioCtx = null;
 
@@ -334,7 +518,7 @@ function playLockSound(freq = 880) {
 function playWinSound() {
   const ctx = ensureAudioContext();
   if (!ctx) return;
-  const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+  const notes = [523.25, 659.25, 783.99, 1046.5];
   const base = ctx.currentTime;
   notes.forEach((freq, idx) => {
     const start = base + idx * 0.085;
@@ -352,7 +536,7 @@ function playWinSound() {
 }
 
 // ============================================================================
-// 5. 輕量慶祝彩紙特效
+// 6. 輕量慶祝彩紙特效
 // ============================================================================
 function launchConfetti() {
   const canvas = document.getElementById("confetti-canvas");
@@ -413,7 +597,7 @@ function launchConfetti() {
 }
 
 // ============================================================================
-// 6. DOM 參考與 Toast / Banner 工具
+// 7. DOM 參考與 Toast / Banner 工具
 // ============================================================================
 const dom = {
   syncBadge: document.getElementById("sync-badge"),
@@ -449,6 +633,8 @@ const dom = {
   slotCabinet: document.getElementById("slot-cabinet"),
   slotMarqueeTitle: document.getElementById("slot-marquee-title"),
   slotSubReels: document.getElementById("slot-sub-reels"),
+  slotSubRegion: document.getElementById("slot-sub-region"),
+  slotSubTime: document.getElementById("slot-sub-time"),
   slotSubCategory: document.getElementById("slot-sub-category"),
   slotSubPrice: document.getElementById("slot-sub-price"),
   slotReelTrack: document.getElementById("slot-reel-track"),
@@ -468,6 +654,8 @@ const dom = {
   btnManageCategories: document.getElementById("btn-manage-categories"),
   btnAddRestaurant: document.getElementById("btn-add-restaurant"),
   listSearchInput: document.getElementById("list-search-input"),
+  listFilterRegion: document.getElementById("list-filter-region"),
+  listFilterTime: document.getElementById("list-filter-time"),
   listFilterCategory: document.getElementById("list-filter-category"),
   listFilterPrice: document.getElementById("list-filter-price"),
   restaurantGrid: document.getElementById("restaurant-grid"),
@@ -513,7 +701,7 @@ function showToast(message, variant = "default") {
   dom.toastContainer.appendChild(el);
   setTimeout(() => {
     el.remove();
-  }, 3400);
+  }, 3600);
 }
 
 function setSyncBadge(mode, text) {
@@ -557,7 +745,7 @@ function closeModal(modalEl) {
 }
 
 // ============================================================================
-// 7. Firebase 初始化與 Cloud Firestore 資料讀寫
+// 8. Firebase 初始化、雲端讀取與舊資料自動遷移
 // ============================================================================
 async function initFirebase() {
   if (!isFirebaseConfigured()) {
@@ -574,7 +762,6 @@ async function initFirebase() {
 
     const app = appMod.initializeApp(firebaseConfig);
 
-    // 啟用 Firebase App Check（與 keypulse-hub 相同設定，防機器人刷讀）
     if (isAppCheckConfigured()) {
       try {
         const appCheckMod = await import(`${FIREBASE_CDN_BASE}/firebase-app-check.js`);
@@ -600,6 +787,9 @@ async function initFirebase() {
       renderAuthUi();
       renderRestaurantList();
       updateSeedButtonVisibility();
+      if (state.user && state.syncMode === "live" && !state.migrationAttempted) {
+        autoMigrateLegacyDataIfOwner();
+      }
     });
 
     await loadCloudData();
@@ -611,24 +801,20 @@ async function initFirebase() {
 
 function enableDemoFallback(reasonText) {
   setSyncBadge("demo", "範例預覽模式");
-  state.restaurants = DEMO_RESTAURANTS.map((r) => ({ ...r }));
+  state.restaurants = DEMO_RESTAURANTS.map((r) => ({ ...r, needsMigration: false }));
   state.categories = [...DEFAULT_CATEGORIES];
   state.selectedCategories = new Set();
-  showStatusBanner(
-    "目前為範例預覽模式（尚未完成 Firestore 規則發佈）",
-    reasonText,
-    [
-      {
-        label: "重新嘗試連線雲端",
-        className: "btn btn-soft btn-sm",
-        onClick: () => loadCloudData(),
-      },
-    ]
-  );
+  showStatusBanner("目前為範例預覽模式", reasonText, [
+    {
+      label: "重新嘗試連線雲端",
+      className: "btn btn-soft btn-sm",
+      onClick: () => loadCloudData(),
+    },
+  ]);
   refreshAllViews();
 }
 
-async function loadCloudData() {
+async function loadCloudData(preserveBanner = false) {
   if (!state.db || !state.fb) return;
   const { fsMod } = state.fb;
   setSyncBadge("loading", "同步雲端中…");
@@ -652,10 +838,10 @@ async function loadCloudData() {
     const loadedRestaurants = [];
     restSnap.forEach((docSnap) => {
       const d = docSnap.data() || {};
-      loadedRestaurants.push({
+      const base = {
         id: docSnap.id,
         name: String(d.name || "未命名餐廳"),
-        category: String(d.category || "台式小吃"),
+        category: String(d.category || ""),
         priceTier: PRICE_TIERS[d.priceTier] ? d.priceTier : "under150",
         mapUrl: sanitizeHttpUrl(d.mapUrl || ""),
         menuItems: Array.isArray(d.menuItems)
@@ -668,39 +854,135 @@ async function loadCloudData() {
           : [],
         note: String(d.note || "").slice(0, 500),
         createdAt: d.createdAt || null,
+      };
+      const classified = classifyRestaurantRecord(base);
+      loadedRestaurants.push({
+        ...base,
+        region: classified.region,
+        mealTime: classified.mealTime,
+        foodType: classified.foodType,
+        encodedCategory: classified.encodedCategory,
+        needsMigration: classified.needsMigration,
+        regionGuessed: classified.regionGuessed,
       });
     });
 
     const catMap = new Map();
+    const legacyDocIds = [];
     const catSet = new Set(DEFAULT_CATEGORIES);
+
     catSnap.forEach((docSnap) => {
       const name = String(docSnap.data()?.name || "").trim();
-      if (name) {
+      if (!name) return;
+      if (LEGACY_CATEGORY_NAMES.has(name) || name.includes("|")) {
+        legacyDocIds.push(docSnap.id);
+      } else {
         catMap.set(name, docSnap.id);
         catSet.add(name);
       }
     });
+
     loadedRestaurants.forEach((r) => {
-      if (r.category) catSet.add(r.category);
+      if (r.foodType && !LEGACY_CATEGORY_NAMES.has(r.foodType)) {
+        catSet.add(r.foodType);
+      }
     });
 
     state.restaurants = loadedRestaurants;
     state.cloudCategoryDocs = catMap;
+    state.legacyCategoryDocIds = legacyDocIds;
     state.categories = Array.from(catSet);
 
     setSyncBadge("live", "☁️ 雲端同步中");
-    hideStatusBanner();
+    if (!preserveBanner) {
+      hideStatusBanner();
+    }
     updateSeedButtonVisibility();
     refreshAllViews();
+
+    // 若站主已登入且資料庫有舊分類餐廳，自動遷移寫回雲端
+    const hasLegacy =
+      loadedRestaurants.some((r) => r.needsMigration) || legacyDocIds.length > 0;
+    if (hasLegacy) {
+      if (state.user && !state.migrationAttempted) {
+        await autoMigrateLegacyDataIfOwner();
+      } else if (!state.user) {
+        const count = loadedRestaurants.filter((r) => r.needsMigration).length;
+        if (count > 0) {
+          showStatusBanner(
+            `偵測到 ${count} 家舊分類餐廳（畫面已自動套用新分類預覽）`,
+            "點右上角「站主登入」後，系統會自動把雲端資料庫內的舊分類同步更新為新格式（竹北/三峽 × 早餐/午晚餐 × 麵食/飯食/炸物）。"
+          );
+        }
+      }
+    }
   } catch (err) {
     console.warn("讀取 Cloud Firestore 失敗：", err);
     if (err?.code === "permission-denied") {
       enableDemoFallback(
-        "請將專案根目錄的 firestore.rules（填入你的 Gmail）貼到 Firebase Console → Firestore Database → Rules 發佈，即可開始雲端儲存餐廳！"
+        "請確認 Firebase Console 的 firestore.rules 已貼上並發佈，即可啟用雲端同步。"
       );
     } else {
       enableDemoFallback("讀取雲端資料庫時發生錯誤，已先載入範例餐廳讓你體驗轉盤與拉霸機。");
     }
+  }
+}
+
+async function autoMigrateLegacyDataIfOwner() {
+  if (!state.user || state.syncMode !== "live" || !state.fb) return;
+  const legacyList = state.restaurants.filter((r) => r.needsMigration);
+  const legacyCatIds = [...state.legacyCategoryDocIds];
+
+  if (legacyList.length === 0 && legacyCatIds.length === 0) return;
+
+  state.migrationAttempted = true;
+  const { fsMod } = state.fb;
+  const migratedSummaries = [];
+  let hadGuessedRegion = false;
+
+  try {
+    for (const r of legacyList) {
+      const ref = fsMod.doc(state.db, COLLECTIONS.RESTAURANTS, r.id);
+      await fsMod.setDoc(ref, {
+        name: r.name,
+        category: r.encodedCategory,
+        priceTier: r.priceTier,
+        mapUrl: r.mapUrl,
+        menuItems: r.menuItems,
+        note: r.note,
+        createdAt: r.createdAt || fsMod.serverTimestamp(),
+        updatedAt: fsMod.serverTimestamp(),
+      });
+      migratedSummaries.push(`${r.name}（${r.region}・${r.mealTime}・${r.foodType}）`);
+      if (r.regionGuessed) hadGuessedRegion = true;
+    }
+
+    for (const docId of legacyCatIds) {
+      await fsMod.deleteDoc(fsMod.doc(state.db, COLLECTIONS.CATEGORIES, docId));
+    }
+
+    if (migratedSummaries.length > 0) {
+      const regionHint = hadGuessedRegion
+        ? "（原本未寫地址的店家先預設歸在「三峽」，可直接在卡片上點「切換地區」一秒改為竹北）"
+        : "";
+      showStatusBanner(
+        `✅ 已自動將雲端 ${migratedSummaries.length} 家舊餐廳轉換為新分類！`,
+        `${migratedSummaries.join("、")}${regionHint}`,
+        [
+          {
+            label: "知道了，關閉提示",
+            className: "btn btn-soft btn-sm",
+            onClick: () => hideStatusBanner(),
+          },
+        ]
+      );
+      showToast(`已自動更新雲端 ${migratedSummaries.length} 家餐廳為新分類！`, "success");
+    }
+
+    await loadCloudData(true);
+  } catch (err) {
+    state.migrationAttempted = false;
+    handleFirestoreWriteError(err, "自動遷移舊分類資料");
   }
 }
 
@@ -823,8 +1105,8 @@ function handleFirestoreWriteError(err, actionLabel) {
   }
 }
 
-async function ensureCategoryInCloud(categoryName) {
-  const clean = categoryName.trim().slice(0, 30);
+async function ensureCategoryInCloud(foodTypeName) {
+  const clean = String(foodTypeName || "").replace(/\|/g, "").trim().slice(0, 12);
   if (!clean) return;
   if (!state.categories.includes(clean)) {
     state.categories.push(clean);
@@ -844,14 +1126,20 @@ async function ensureCategoryInCloud(categoryName) {
 
 async function saveRestaurantToCloud(payload, editingId) {
   const { fsMod } = state.fb;
-  await ensureCategoryInCloud(payload.category);
+  await ensureCategoryInCloud(payload.foodType);
+
+  const encodedCategory = encodeStructuredCategory(
+    payload.region,
+    payload.mealTime,
+    payload.foodType
+  );
 
   if (editingId) {
     const ref = fsMod.doc(state.db, COLLECTIONS.RESTAURANTS, editingId);
     const existing = state.restaurants.find((r) => r.id === editingId);
     await fsMod.setDoc(ref, {
       name: payload.name,
-      category: payload.category,
+      category: encodedCategory,
       priceTier: payload.priceTier,
       mapUrl: payload.mapUrl,
       menuItems: payload.menuItems,
@@ -862,7 +1150,7 @@ async function saveRestaurantToCloud(payload, editingId) {
   } else {
     await fsMod.addDoc(fsMod.collection(state.db, COLLECTIONS.RESTAURANTS), {
       name: payload.name,
-      category: payload.category,
+      category: encodedCategory,
       priceTier: payload.priceTier,
       mapUrl: payload.mapUrl,
       menuItems: payload.menuItems,
@@ -873,6 +1161,29 @@ async function saveRestaurantToCloud(payload, editingId) {
   }
 
   await loadCloudData();
+}
+
+async function quickToggleRestaurantRegion(restaurant) {
+  if (!requireOwnerForWrite()) return;
+  const nextRegion = restaurant.region === "竹北" ? "三峽" : "竹北";
+  try {
+    await saveRestaurantToCloud(
+      {
+        name: restaurant.name,
+        region: nextRegion,
+        mealTime: restaurant.mealTime,
+        foodType: restaurant.foodType,
+        priceTier: restaurant.priceTier,
+        mapUrl: restaurant.mapUrl,
+        menuItems: restaurant.menuItems,
+        note: restaurant.note,
+      },
+      restaurant.id
+    );
+    showToast(`已將「${restaurant.name}」地區改為「${nextRegion}」！`, "success");
+  } catch (err) {
+    handleFirestoreWriteError(err, "切換地區");
+  }
 }
 
 async function deleteRestaurantFromCloud(restaurant) {
@@ -908,7 +1219,7 @@ async function seedDemoRestaurantsToCloud() {
         updatedAt: fsMod.serverTimestamp(),
       });
     }
-    showToast("已成功匯入 8 家範例餐廳到雲端！隨時可編輯或刪除。", "success");
+    showToast("已成功匯入 8 家範例餐廳到雲端（含竹北＆三峽、早餐＆午晚餐）！", "success");
     await loadCloudData();
   } catch (err) {
     handleFirestoreWriteError(err, "匯入範例餐廳");
@@ -919,14 +1230,24 @@ async function seedDemoRestaurantsToCloud() {
 }
 
 // ============================================================================
-// 8. 候選名單計算邏輯（雙模式：抽餐廳 vs 只抽餐點種類）
+// 9. 候選名單計算（地區 × 時段 × 價格 × 餐點種類）
 // ============================================================================
-function getRestaurantCountByCategory(catName) {
-  return state.restaurants.filter((r) => {
-    const matchCat = r.category === catName;
-    const matchPrice = state.selectedPrice === "all" || r.priceTier === state.selectedPrice;
-    return matchCat && matchPrice;
-  }).length;
+function matchesBaseFilters(restaurant, { includePrice = true } = {}) {
+  const matchRegion =
+    state.selectedRegion === "all" || restaurant.region === state.selectedRegion;
+  const matchTime =
+    state.selectedMealTime === "all" || restaurant.mealTime === state.selectedMealTime;
+  const matchPrice =
+    !includePrice || state.selectedPrice === "all" || restaurant.priceTier === state.selectedPrice;
+  return matchRegion && matchTime && matchPrice;
+}
+
+function getRestaurantCountByFoodType(foodType) {
+  return state.restaurants.filter(
+    (r) =>
+      r.foodType === foodType &&
+      matchesBaseFilters(r, { includePrice: state.drawMode === "restaurant" })
+  ).length;
 }
 
 function getDrawCandidates() {
@@ -935,20 +1256,18 @@ function getDrawCandidates() {
       state.selectedCategories.size > 0
         ? state.categories.filter((c) => state.selectedCategories.has(c))
         : [...state.categories];
-    return activeCats.map((catName) => ({
-      key: `cat:${catName}`,
-      label: catName,
-      category: catName,
-      count: state.restaurants.filter((r) => r.category === catName).length,
+    return activeCats.map((foodType) => ({
+      key: `cat:${foodType}`,
+      label: getFoodTypeLabel(foodType),
+      category: foodType,
+      count: getRestaurantCountByFoodType(foodType),
     }));
   }
 
   return state.restaurants
     .filter((r) => {
-      const matchPrice = state.selectedPrice === "all" || r.priceTier === state.selectedPrice;
-      const matchCat =
-        state.selectedCategories.size === 0 || state.selectedCategories.has(r.category);
-      return matchPrice && matchCat;
+      if (!matchesBaseFilters(r, { includePrice: true })) return false;
+      return state.selectedCategories.size === 0 || state.selectedCategories.has(r.foodType);
     })
     .map((r) => ({
       key: `rest:${r.id}`,
@@ -974,7 +1293,7 @@ function pickWinnerIndex(candidates) {
 }
 
 // ============================================================================
-// 9. 幸運大轉盤繪製與精準物理旋轉
+// 10. 幸運大轉盤繪製與精準物理旋轉
 // ============================================================================
 function drawWheel(candidates = getDrawCandidates()) {
   const canvas = dom.wheelCanvas;
@@ -1026,12 +1345,11 @@ function drawWheel(candidates = getDrawCandidates()) {
     ctx.strokeStyle = "#FFFFFF";
     ctx.stroke();
 
-    // 繪製扇形文字（自動依數量微調字級，確保清晰大字）
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(startAngle + sliceAngle / 2);
 
-    const fontSize = count <= 6 ? 34 : count <= 10 ? 29 : count <= 16 ? 24 : 20;
+    const fontSize = count <= 4 ? 40 : count <= 8 ? 32 : count <= 14 ? 26 : 21;
     ctx.font = `800 ${fontSize}px PingFang TC, Noto Sans TC, Microsoft JhengHei, sans-serif`;
     ctx.fillStyle = "#241D18";
     ctx.textAlign = "right";
@@ -1046,7 +1364,6 @@ function drawWheel(candidates = getDrawCandidates()) {
     ctx.restore();
   }
 
-  // 外圈裝飾圓點
   const pegCount = Math.max(count, 12);
   for (let p = 0; p < pegCount; p += 1) {
     const angle = state.wheelAngle + (p * Math.PI * 2) / pegCount;
@@ -1088,7 +1405,6 @@ function spinWheel() {
   const twoPi = Math.PI * 2;
   const sliceAngle = twoPi / count;
 
-  // 讓指針穩穩停在目標扇形中段（遠離邊界線）
   const innerOffset = (0.2 + Math.random() * 0.6) * sliceAngle;
   const targetRel = winnerIndex * sliceAngle + innerOffset;
   const desiredMod = (((-Math.PI / 2 - targetRel) % twoPi) + twoPi) % twoPi;
@@ -1133,7 +1449,7 @@ function spinWheel() {
 }
 
 // ============================================================================
-// 10. 趣味拉霸機渲染與三段式拉桿動畫
+// 11. 趣味拉霸機（四格副滾軸：地區・時段・種類・價位 ＋ 主滾軸）
 // ============================================================================
 const SLOT_ITEM_HEIGHT = 74;
 
@@ -1144,6 +1460,10 @@ function renderSlotIdle(candidates = getDrawCandidates()) {
   } else {
     dom.slotMarqueeTitle.textContent = "LUCKY MEAL SLOT · 抽餐廳";
     dom.slotSubReels.hidden = false;
+    dom.slotSubRegion.textContent =
+      state.selectedRegion === "all" ? "竹北/三峽" : state.selectedRegion;
+    dom.slotSubTime.textContent =
+      state.selectedMealTime === "all" ? "早/午晚" : state.selectedMealTime;
     dom.slotSubCategory.textContent =
       state.selectedCategories.size === 0
         ? "全部種類"
@@ -1151,7 +1471,7 @@ function renderSlotIdle(candidates = getDrawCandidates()) {
           ? Array.from(state.selectedCategories)[0]
           : `已選 ${state.selectedCategories.size} 種`;
     dom.slotSubPrice.textContent =
-      state.selectedPrice === "all" ? "全部價格" : getPriceMeta(state.selectedPrice).label;
+      state.selectedPrice === "all" ? "全部價格" : getPriceMeta(state.selectedPrice).shortLabel;
   }
 
   if (candidates.length === 0) {
@@ -1188,7 +1508,6 @@ function spinSlotMachine() {
   state.isSpinning = true;
   setMachineControlsDisabled(true);
 
-  // 拉桿下拉動畫＋機械音效
   playLeverSound();
   dom.btnSlotLever.classList.add("is-pulled");
   dom.slotCabinet.classList.add("is-spinning");
@@ -1199,16 +1518,15 @@ function spinSlotMachine() {
   const winnerIndex = pickWinnerIndex(candidates);
   const winner = candidates[winnerIndex];
 
-  // 建立長捲軸軌道（第 34 格為中獎目標，正中央顯示）
   const TOTAL_STEPS = 34;
   const stripLabels = [];
   for (let i = 0; i < TOTAL_STEPS; i += 1) {
     const randItem = candidates[Math.floor(Math.random() * candidates.length)];
     stripLabels.push(randItem.label);
   }
-  stripLabels.push(winner.label); // index = TOTAL_STEPS (停在中央)
+  stripLabels.push(winner.label);
   const trailingItem = candidates[(winnerIndex + 1) % candidates.length];
-  stripLabels.push(trailingItem.label); // 底部緩衝格
+  stripLabels.push(trailingItem.label);
 
   dom.slotReelTrack.style.transform = "translateY(0px)";
   dom.slotReelTrack.innerHTML = stripLabels
@@ -1220,18 +1538,21 @@ function spinSlotMachine() {
   const startTime = performance.now();
 
   let lastStep = 0;
-  let lockedSubCat = false;
-  let lockedSubPrice = false;
+  let lockedRegion = false;
+  let lockedTime = false;
+  let lockedCat = false;
+  let lockedPrice = false;
   let lastSubShuffle = 0;
 
-  const uniqueCats = Array.from(new Set(candidates.map((c) => c.restaurant?.category || c.category)));
-  const priceLabels = ["$150 以下", "$150 – $300"];
+  const uniqueCats = Array.from(
+    new Set(candidates.map((c) => c.restaurant?.foodType || c.category))
+  );
+  const priceLabels = ["$150以下", "$150–300"];
 
   function animate(now) {
     const elapsed = now - startTime;
     const t = Math.min(elapsed / duration, 1);
 
-    // 帶有細微彈跳煞車感的減速曲線
     let eased;
     if (t < 0.92) {
       const nt = t / 0.92;
@@ -1250,27 +1571,43 @@ function spinSlotMachine() {
       playTickSound(540 + (1 - t) * 280);
     }
 
-    // 餐廳模式下，上方「餐點種類」與「價格分類」副視窗依序揭曉！
     if (state.drawMode === "restaurant" && winner.restaurant) {
       if (now - lastSubShuffle > 75) {
         lastSubShuffle = now;
-        if (!lockedSubCat) {
-          dom.slotSubCategory.textContent =
-            uniqueCats[Math.floor(Math.random() * uniqueCats.length)] || winner.restaurant.category;
+        if (!lockedRegion) {
+          dom.slotSubRegion.textContent = REGIONS[Math.floor(Math.random() * REGIONS.length)];
         }
-        if (!lockedSubPrice) {
-          dom.slotSubPrice.textContent = priceLabels[Math.floor(Math.random() * priceLabels.length)];
+        if (!lockedTime) {
+          dom.slotSubTime.textContent = MEAL_TIMES[Math.floor(Math.random() * MEAL_TIMES.length)];
+        }
+        if (!lockedCat) {
+          dom.slotSubCategory.textContent =
+            uniqueCats[Math.floor(Math.random() * uniqueCats.length)] || winner.restaurant.foodType;
+        }
+        if (!lockedPrice) {
+          dom.slotSubPrice.textContent =
+            priceLabels[Math.floor(Math.random() * priceLabels.length)];
         }
       }
 
-      if (t >= 0.62 && !lockedSubCat) {
-        lockedSubCat = true;
-        dom.slotSubCategory.textContent = winner.restaurant.category;
-        playLockSound(784);
+      if (t >= 0.45 && !lockedRegion) {
+        lockedRegion = true;
+        dom.slotSubRegion.textContent = winner.restaurant.region;
+        playLockSound(660);
       }
-      if (t >= 0.8 && !lockedSubPrice) {
-        lockedSubPrice = true;
-        dom.slotSubPrice.textContent = getPriceMeta(winner.restaurant.priceTier).label;
+      if (t >= 0.6 && !lockedTime) {
+        lockedTime = true;
+        dom.slotSubTime.textContent = winner.restaurant.mealTime;
+        playLockSound(740);
+      }
+      if (t >= 0.74 && !lockedCat) {
+        lockedCat = true;
+        dom.slotSubCategory.textContent = winner.restaurant.foodType;
+        playLockSound(880);
+      }
+      if (t >= 0.86 && !lockedPrice) {
+        lockedPrice = true;
+        dom.slotSubPrice.textContent = getPriceMeta(winner.restaurant.priceTier).shortLabel;
         playLockSound(988);
       }
     }
@@ -1297,7 +1634,7 @@ function setMachineControlsDisabled(disabled) {
 }
 
 // ============================================================================
-// 11. 抽中結果揭曉（餐廳詳情卡片 / 餐點種類卡片）
+// 12. 抽中結果揭曉視窗
 // ============================================================================
 function onDrawComplete(winner) {
   state.lastDrawnKey = winner.key;
@@ -1325,14 +1662,15 @@ function renderLastResultBar() {
     const r = state.lastResult.data;
     const priceMeta = getPriceMeta(r.priceTier);
     dom.lastResultName.textContent = r.name;
-    dom.lastResultMeta.textContent = `${r.category} · ${priceMeta.label}`;
+    dom.lastResultMeta.textContent = `${r.region} · ${r.mealTime} · ${r.foodType} · ${priceMeta.label}`;
     dom.lastResultMapLink.href = getSafeMapLink(r);
     dom.lastResultMapLink.hidden = false;
     dom.btnReopenResult.textContent = "查看菜單與詳情";
   } else {
     const c = state.lastResult.data;
-    dom.lastResultName.textContent = c.category;
-    dom.lastResultMeta.textContent = `餐點種類（共收錄 ${c.count} 家餐廳）`;
+    const count = getRestaurantCountByFoodType(c.category);
+    dom.lastResultName.textContent = getFoodTypeLabel(c.category);
+    dom.lastResultMeta.textContent = `餐點種類（符合目前條件共 ${count} 家）`;
     dom.lastResultMapLink.hidden = true;
     dom.btnReopenResult.textContent = "開啟結果操作";
   }
@@ -1349,13 +1687,14 @@ function showResultModal(result) {
     const hasCustomMap = Boolean(sanitizeHttpUrl(r.mapUrl));
 
     dom.resultModalBadges.innerHTML = `
-      <span class="badge badge-category">${escapeHtml(r.category)}</span>
+      ${getRegionBadgeHtml(r.region)}
+      ${getMealTimeBadgeHtml(r.mealTime)}
+      <span class="badge badge-category">${escapeHtml(getFoodTypeLabel(r.foodType))}</span>
       <span class="badge ${priceMeta.badgeClass}">${escapeHtml(priceMeta.label)}</span>
     `;
     dom.resultModalEyebrow.textContent = "🎉 今天就吃這家！";
     dom.resultModalTitle.textContent = r.name;
 
-    // 菜單與價格
     dom.resultCategoryDesc.hidden = true;
     dom.resultMenuSection.hidden = false;
 
@@ -1380,7 +1719,6 @@ function showResultModal(result) {
       dom.resultNoteBox.hidden = true;
     }
 
-    // 超大操作按鈕
     const mapBtn = document.createElement("a");
     mapBtn.href = mapHref;
     mapBtn.target = "_blank";
@@ -1406,22 +1744,34 @@ function showResultModal(result) {
     doneBtn.addEventListener("click", () => closeModal(dom.resultModal));
     dom.resultModalActions.appendChild(doneBtn);
   } else {
-    // 只抽餐點種類結果
     const catName = result.data.category;
-    const count = state.restaurants.filter((r) => r.category === catName).length;
+    const matchedCount = state.restaurants.filter(
+      (r) => r.foodType === catName && matchesBaseFilters(r, { includePrice: false })
+    ).length;
 
-    dom.resultModalBadges.innerHTML = `<span class="badge badge-category">餐點種類抽籤結果</span>`;
+    const filterContext = [
+      state.selectedRegion !== "all" ? state.selectedRegion : "",
+      state.selectedMealTime !== "all" ? state.selectedMealTime : "",
+    ]
+      .filter(Boolean)
+      .join("・");
+
+    dom.resultModalBadges.innerHTML = `
+      ${state.selectedRegion !== "all" ? getRegionBadgeHtml(state.selectedRegion) : ""}
+      ${state.selectedMealTime !== "all" ? getMealTimeBadgeHtml(state.selectedMealTime) : ""}
+      <span class="badge badge-category">餐點種類抽籤結果</span>
+    `;
     dom.resultModalEyebrow.textContent = "🎲 這一餐就吃這個種類！";
-    dom.resultModalTitle.textContent = catName;
+    dom.resultModalTitle.textContent = getFoodTypeLabel(catName);
 
     dom.resultMenuSection.hidden = true;
     dom.resultCategoryDesc.hidden = false;
     dom.resultCategoryDesc.textContent =
-      count > 0
-        ? `你的口袋名單中共有 ${count} 家「${catName}」餐廳，可以直接幫你從裡面抽一家！`
-        : `目前口袋名單裡還沒有「${catName}」的餐廳，你可以直接搜尋附近店家或新增一家！`;
+      matchedCount > 0
+        ? `口袋名單中符合條件${filterContext ? `（${filterContext}）` : ""}的「${catName}」共有 ${matchedCount} 家，可以直接從裡面抽一家！`
+        : `目前口袋名單裡還沒有符合條件的「${catName}」餐廳，可以直接搜尋附近店家！`;
 
-    if (count > 0) {
+    if (matchedCount > 0) {
       const drawFromCatBtn = document.createElement("button");
       drawFromCatBtn.type = "button";
       drawFromCatBtn.className = "btn btn-primary";
@@ -1437,8 +1787,9 @@ function showResultModal(result) {
       });
       dom.resultModalActions.appendChild(drawFromCatBtn);
     } else {
+      const q = encodeURIComponent(`${state.selectedRegion !== "all" ? state.selectedRegion : ""} ${catName}`.trim());
       const mapSearchBtn = document.createElement("a");
-      mapSearchBtn.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(catName)}`;
+      mapSearchBtn.href = `https://www.google.com/maps/search/?api=1&query=${q}`;
       mapSearchBtn.target = "_blank";
       mapSearchBtn.rel = "noopener noreferrer";
       mapSearchBtn.className = "btn btn-map";
@@ -1469,7 +1820,7 @@ function triggerActiveMachineSpin() {
 }
 
 // ============================================================================
-// 12. 畫面渲染（篩選按鈕、機台狀態、餐廳卡片清單）
+// 13. 畫面渲染（篩選控制、機台、口袋名單卡片）
 // ============================================================================
 function renderModeAndMachineTabs() {
   const isRest = state.drawMode === "restaurant";
@@ -1480,15 +1831,21 @@ function renderModeAndMachineTabs() {
 
   dom.priceFilterGroup.hidden = !isRest;
   dom.categoryFilterHeading.textContent = isRest
-    ? "🍜 挑選餐點種類（不選代表全部種類，可複選）"
-    : "🎲 選擇要納入抽籤的餐點種類（不選代表全部種類）";
+    ? "🍜 餐點種類（不選代表全部，可複選）"
+    : "🎲 要納入抽籤的餐點種類（不選代表全部）";
 
-  // 價格按鈕狀態
+  document.querySelectorAll(".region-btn").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.region === state.selectedRegion);
+  });
+
+  document.querySelectorAll(".meal-time-btn").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.mealTime === state.selectedMealTime);
+  });
+
   document.querySelectorAll(".price-btn").forEach((btn) => {
     btn.classList.toggle("is-active", btn.dataset.price === state.selectedPrice);
   });
 
-  // 轉盤 / 拉霸機切換
   const isWheel = state.machineType === "wheel";
   dom.btnMachineWheel.classList.toggle("is-active", isWheel);
   dom.btnMachineWheel.setAttribute("aria-selected", String(isWheel));
@@ -1502,17 +1859,14 @@ function renderModeAndMachineTabs() {
 function renderDrawCategoryChips() {
   dom.drawCategoryChips.innerHTML = "";
   state.categories.forEach((cat) => {
-    const count =
-      state.drawMode === "restaurant"
-        ? getRestaurantCountByCategory(cat)
-        : state.restaurants.filter((r) => r.category === cat).length;
+    const count = getRestaurantCountByFoodType(cat);
     const isSelected = state.selectedCategories.has(cat);
 
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `chip-btn ${isSelected ? "is-selected" : ""}`;
     btn.setAttribute("aria-pressed", String(isSelected));
-    btn.innerHTML = `<span>${escapeHtml(cat)}</span><span class="chip-count">${count}</span>`;
+    btn.innerHTML = `<span>${escapeHtml(getFoodTypeLabel(cat))}</span><span class="chip-count">${count}</span>`;
     btn.addEventListener("click", () => {
       if (state.isSpinning) return;
       if (state.selectedCategories.has(cat)) {
@@ -1549,7 +1903,7 @@ function renderListCategorySelect() {
   state.categories.forEach((cat) => {
     const opt = document.createElement("option");
     opt.value = cat;
-    opt.textContent = cat;
+    opt.textContent = getFoodTypeLabel(cat);
     dom.listFilterCategory.appendChild(opt);
   });
   dom.listFilterCategory.value = state.categories.includes(prevVal) ? prevVal : "all";
@@ -1561,13 +1915,15 @@ function renderRestaurantList() {
 
   const keyword = state.listSearch.trim().toLowerCase();
   const filtered = state.restaurants.filter((r) => {
-    const matchCat = state.listCategory === "all" || r.category === state.listCategory;
+    const matchRegion = state.listRegion === "all" || r.region === state.listRegion;
+    const matchTime = state.listMealTime === "all" || r.mealTime === state.listMealTime;
+    const matchCat = state.listCategory === "all" || r.foodType === state.listCategory;
     const matchPrice = state.listPrice === "all" || r.priceTier === state.listPrice;
-    if (!matchCat || !matchPrice) return false;
+    if (!matchRegion || !matchTime || !matchCat || !matchPrice) return false;
     if (!keyword) return true;
 
     const menuStr = (r.menuItems || []).map((m) => `${m.item} ${m.price}`).join(" ");
-    const haystack = `${r.name} ${r.category} ${menuStr} ${r.note || ""}`.toLowerCase();
+    const haystack = `${r.name} ${r.region} ${r.mealTime} ${r.foodType} ${menuStr} ${r.note || ""}`.toLowerCase();
     return haystack.includes(keyword);
   });
 
@@ -1580,6 +1936,7 @@ function renderRestaurantList() {
     const priceMeta = getPriceMeta(r.priceTier);
     const mapHref = getSafeMapLink(r);
     const hasCustomMap = Boolean(sanitizeHttpUrl(r.mapUrl));
+    const otherRegion = r.region === "竹北" ? "三峽" : "竹北";
 
     const card = document.createElement("article");
     card.className = "restaurant-card";
@@ -1607,7 +1964,9 @@ function renderRestaurantList() {
 
     card.innerHTML = `
       <div class="card-badges">
-        <span class="badge badge-category">${escapeHtml(r.category)}</span>
+        ${getRegionBadgeHtml(r.region)}
+        ${getMealTimeBadgeHtml(r.mealTime)}
+        <span class="badge badge-category">${escapeHtml(getFoodTypeLabel(r.foodType))}</span>
         <span class="badge ${priceMeta.badgeClass}">${escapeHtml(priceMeta.label)}</span>
       </div>
       <h3 class="card-title">${escapeHtml(r.name)}</h3>
@@ -1625,6 +1984,9 @@ function renderRestaurantList() {
         ${
           canManage
             ? `
+          <button type="button" class="btn btn-soft btn-sm" data-action="flip-region">
+            🔄 改為「${escapeHtml(otherRegion)}」
+          </button>
           <div class="card-owner-actions">
             <button type="button" class="btn btn-outline btn-sm" data-action="edit">✏️ 編輯</button>
             <button type="button" class="btn btn-danger-soft btn-sm" data-action="delete">🗑️ 刪除</button>
@@ -1635,6 +1997,9 @@ function renderRestaurantList() {
     `;
 
     if (canManage) {
+      card.querySelector('[data-action="flip-region"]')?.addEventListener("click", () => {
+        quickToggleRestaurantRegion(r);
+      });
       card.querySelector('[data-action="edit"]')?.addEventListener("click", () => {
         openRestaurantModal(r);
       });
@@ -1656,7 +2021,7 @@ function refreshAllViews() {
 }
 
 // ============================================================================
-// 13. 新增／編輯餐廳表單與餐點種類管理 Modal
+// 14. 新增／編輯餐廳表單與餐點種類管理
 // ============================================================================
 function addMenuRowEditor(item = "", price = "") {
   const row = document.createElement("div");
@@ -1665,7 +2030,7 @@ function addMenuRowEditor(item = "", price = "") {
     <input
       type="text"
       class="input-large menu-item-name"
-      placeholder="品項名稱（例：招牌排骨飯）"
+      placeholder="品項名稱（例：招牌牛肉麵）"
       maxlength="60"
       value="${escapeHtml(item)}"
     />
@@ -1696,7 +2061,7 @@ function openRestaurantModal(editingRestaurant = null) {
   state.categories.forEach((cat) => {
     const opt = document.createElement("option");
     opt.value = cat;
-    opt.textContent = cat;
+    opt.textContent = getFoodTypeLabel(cat);
     dom.formCategory.appendChild(opt);
   });
 
@@ -1711,14 +2076,24 @@ function openRestaurantModal(editingRestaurant = null) {
     dom.restaurantModalTitle.textContent = "編輯口袋餐廳";
     dom.formRestaurantId.value = editingRestaurant.id;
     dom.formName.value = editingRestaurant.name;
-    dom.formCategory.value = editingRestaurant.category;
+    dom.formCategory.value = editingRestaurant.foodType;
     dom.formMapUrl.value = editingRestaurant.mapUrl || "";
     dom.formNote.value = editingRestaurant.note || "";
 
-    const radio = dom.restaurantForm.querySelector(
+    const regionRadio = dom.restaurantForm.querySelector(
+      `input[name="region"][value="${editingRestaurant.region}"]`
+    );
+    if (regionRadio) regionRadio.checked = true;
+
+    const timeRadio = dom.restaurantForm.querySelector(
+      `input[name="mealTime"][value="${editingRestaurant.mealTime}"]`
+    );
+    if (timeRadio) timeRadio.checked = true;
+
+    const priceRadio = dom.restaurantForm.querySelector(
       `input[name="priceTier"][value="${editingRestaurant.priceTier}"]`
     );
-    if (radio) radio.checked = true;
+    if (priceRadio) priceRadio.checked = true;
 
     if (editingRestaurant.menuItems && editingRestaurant.menuItems.length > 0) {
       editingRestaurant.menuItems.forEach((m) => addMenuRowEditor(m.item, m.price));
@@ -1731,8 +2106,22 @@ function openRestaurantModal(editingRestaurant = null) {
     dom.formName.value = "";
     dom.formMapUrl.value = "";
     dom.formNote.value = "";
-    const defaultRadio = dom.restaurantForm.querySelector('input[name="priceTier"][value="under150"]');
-    if (defaultRadio) defaultRadio.checked = true;
+
+    const defaultRegion = state.selectedRegion !== "all" ? state.selectedRegion : "竹北";
+    const regionRadio = dom.restaurantForm.querySelector(
+      `input[name="region"][value="${defaultRegion}"]`
+    );
+    if (regionRadio) regionRadio.checked = true;
+
+    const defaultTime = state.selectedMealTime !== "all" ? state.selectedMealTime : "午晚餐";
+    const timeRadio = dom.restaurantForm.querySelector(
+      `input[name="mealTime"][value="${defaultTime}"]`
+    );
+    if (timeRadio) timeRadio.checked = true;
+
+    const defaultPrice = dom.restaurantForm.querySelector('input[name="priceTier"][value="under150"]');
+    if (defaultPrice) defaultPrice.checked = true;
+
     addMenuRowEditor();
     addMenuRowEditor();
   }
@@ -1746,8 +2135,11 @@ async function handleRestaurantFormSubmit(e) {
   if (!requireOwnerForWrite()) return;
 
   const name = dom.formName.value.trim();
-  const customCat = dom.formNewCategory.value.trim();
-  const category = (customCat || dom.formCategory.value || "").trim();
+  const region = dom.restaurantForm.querySelector('input[name="region"]:checked')?.value || "竹北";
+  const mealTime =
+    dom.restaurantForm.querySelector('input[name="mealTime"]:checked')?.value || "午晚餐";
+  const customCat = dom.formNewCategory.value.replace(/\|/g, "").trim();
+  const foodType = (customCat || dom.formCategory.value || "").trim();
   const priceTier =
     dom.restaurantForm.querySelector('input[name="priceTier"]:checked')?.value || "under150";
   const rawMapUrl = dom.formMapUrl.value.trim();
@@ -1759,7 +2151,7 @@ async function handleRestaurantFormSubmit(e) {
     dom.formName.focus();
     return;
   }
-  if (!category) {
+  if (!foodType) {
     showToast("請選擇或輸入餐點種類！", "error");
     return;
   }
@@ -1800,7 +2192,9 @@ async function handleRestaurantFormSubmit(e) {
     await saveRestaurantToCloud(
       {
         name: name.slice(0, 80),
-        category: category.slice(0, 30),
+        region: REGIONS.includes(region) ? region : "竹北",
+        mealTime: MEAL_TIMES.includes(mealTime) ? mealTime : "午晚餐",
+        foodType: foodType.slice(0, 12),
         priceTier: PRICE_TIERS[priceTier] ? priceTier : "under150",
         mapUrl: mapUrl.slice(0, 500),
         menuItems,
@@ -1821,14 +2215,14 @@ async function handleRestaurantFormSubmit(e) {
 function renderCategoryManageList() {
   dom.categoryManageList.innerHTML = "";
   state.categories.forEach((cat) => {
-    const count = state.restaurants.filter((r) => r.category === cat).length;
+    const count = state.restaurants.filter((r) => r.foodType === cat).length;
     const isCloudCustom = state.cloudCategoryDocs.has(cat);
 
     const li = document.createElement("li");
     li.className = "category-manage-item";
     li.innerHTML = `
       <div>
-        <span class="category-manage-name">${escapeHtml(cat)}</span>
+        <span class="category-manage-name">${escapeHtml(getFoodTypeLabel(cat))}</span>
         <span class="category-manage-count">${count} 家餐廳</span>
       </div>
       ${
@@ -1869,7 +2263,7 @@ function openCategoryModal() {
 async function handleCategoryAddSubmit(e) {
   e.preventDefault();
   if (!requireOwnerForWrite()) return;
-  const newCat = dom.inputNewCategoryName.value.trim().slice(0, 30);
+  const newCat = dom.inputNewCategoryName.value.replace(/\|/g, "").trim().slice(0, 12);
   if (!newCat) return;
   if (state.categories.includes(newCat)) {
     showToast(`種類「${newCat}」已經存在囉！`);
@@ -1888,10 +2282,9 @@ async function handleCategoryAddSubmit(e) {
 }
 
 // ============================================================================
-// 14. 事件監聽綁定與啟動
+// 15. 事件監聽綁定與啟動
 // ============================================================================
 function bindEvents() {
-  // 音效開關
   dom.btnSoundToggle.addEventListener("click", () => {
     state.soundEnabled = !state.soundEnabled;
     dom.btnSoundToggle.setAttribute("aria-pressed", String(state.soundEnabled));
@@ -1900,10 +2293,8 @@ function bindEvents() {
     if (state.soundEnabled) playTickSound(820);
   });
 
-  // 站主 Google 登入 / 登出
   dom.btnAuthAction.addEventListener("click", handleAuthClick);
 
-  // 抽籤模式切換（抽餐廳 vs 只抽種類）
   [dom.tabModeRestaurant, dom.tabModeCategory].forEach((tab) => {
     tab.addEventListener("click", () => {
       if (state.isSpinning) return;
@@ -1916,16 +2307,36 @@ function bindEvents() {
     });
   });
 
+  // 地區篩選（竹北 / 三峽）
+  document.querySelectorAll(".region-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (state.isSpinning) return;
+      state.selectedRegion = btn.dataset.region;
+      state.lastDrawnKey = null;
+      refreshDrawArea();
+    });
+  });
+
+  // 用餐時段篩選（早餐 / 午晚餐）
+  document.querySelectorAll(".meal-time-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (state.isSpinning) return;
+      state.selectedMealTime = btn.dataset.mealTime;
+      state.lastDrawnKey = null;
+      refreshDrawArea();
+    });
+  });
+
   // 價格分類篩選
   document.querySelectorAll(".price-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (state.isSpinning) return;
       state.selectedPrice = btn.dataset.price;
+      state.lastDrawnKey = null;
       refreshDrawArea();
     });
   });
 
-  // 餐點種類全選 / 重設
   dom.btnCatSelectAll.addEventListener("click", () => {
     if (state.isSpinning) return;
     state.selectedCategories = new Set(state.categories);
@@ -1938,12 +2349,10 @@ function bindEvents() {
     refreshDrawArea();
   });
 
-  // 避免重複抽到上一家
   dom.chkExcludeLast.addEventListener("change", () => {
     state.excludeLast = dom.chkExcludeLast.checked;
   });
 
-  // 轉盤 / 拉霸機切換
   [dom.btnMachineWheel, dom.btnMachineSlot].forEach((pill) => {
     pill.addEventListener("click", () => {
       if (state.isSpinning) return;
@@ -1952,25 +2361,30 @@ function bindEvents() {
     });
   });
 
-  // 啟動轉盤 / 拉霸
   dom.btnSpinWheel.addEventListener("click", spinWheel);
   dom.btnWheelCenter.addEventListener("click", spinWheel);
   dom.btnSpinSlot.addEventListener("click", spinSlotMachine);
   dom.btnSlotLever.addEventListener("click", spinSlotMachine);
 
-  // 上次抽中快速查看
   dom.btnReopenResult.addEventListener("click", () => {
     if (state.lastResult) showResultModal(state.lastResult);
   });
 
-  // 清單管理按鈕
   dom.btnAddRestaurant.addEventListener("click", () => openRestaurantModal(null));
   dom.btnManageCategories.addEventListener("click", openCategoryModal);
   dom.btnSeedDemo.addEventListener("click", seedDemoRestaurantsToCloud);
 
-  // 清單搜尋與篩選
+  // 清單搜尋與四重篩選
   dom.listSearchInput.addEventListener("input", () => {
     state.listSearch = dom.listSearchInput.value;
+    renderRestaurantList();
+  });
+  dom.listFilterRegion.addEventListener("change", () => {
+    state.listRegion = dom.listFilterRegion.value;
+    renderRestaurantList();
+  });
+  dom.listFilterTime.addEventListener("change", () => {
+    state.listMealTime = dom.listFilterTime.value;
     renderRestaurantList();
   });
   dom.listFilterCategory.addEventListener("change", () => {
@@ -1982,14 +2396,10 @@ function bindEvents() {
     renderRestaurantList();
   });
 
-  // 餐廳表單與菜單列
   dom.btnAddMenuRow.addEventListener("click", () => addMenuRowEditor());
   dom.restaurantForm.addEventListener("submit", handleRestaurantFormSubmit);
-
-  // 種類新增表單
   dom.categoryAddForm.addEventListener("submit", handleCategoryAddSubmit);
 
-  // 通用關閉 Modal（按鈕、點背景、按 Escape）
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const target = document.getElementById(btn.dataset.closeModal);

@@ -7,10 +7,10 @@
     http-equiv="Content-Security-Policy"
     content="default-src 'self'; script-src 'self' https://www.gstatic.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://apis.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://webset-594b3.firebaseapp.com https://accounts.google.com; connect-src 'self' https://firestore.googleapis.com https://firebaseappcheck.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.googleapis.com https://www.gstatic.com https://www.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self';"
   />
-  <title>What to Eat｜今天吃什麼 — 轉盤與拉霸餐廳抽籤</title>
+  <title>What to Eat｜今天吃什麼 — 竹北・三峽轉盤與拉霸抽籤</title>
   <meta
     name="description"
-    content="幫你快速決定每一餐要吃什麼！支援依餐點種類與價格分類篩選，提供幸運大轉盤與趣味拉霸機雙重互動抽籤，完整收錄菜單價格並一鍵跳轉 Google 地圖。"
+    content="幫你快速決定每一餐要吃什麼！支援竹北與三峽地區、早餐與午晚餐時段、麵食／飯食／炸物分類與兩段價格篩選，提供幸運大轉盤與趣味拉霸機互動抽籤，完整收錄菜單價格並一鍵跳轉 Google 地圖。"
   />
   <meta name="theme-color" content="#FAF6F0" />
   <link
@@ -18,7 +18,7 @@
     type="image/svg+xml"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='12' fill='%23E25B2D'/%3E%3Cpath d='M9 19C9 24.5 13 28 18 28C23 28 27 24.5 27 19H9Z' fill='%23FFFDF9'/%3E%3C/svg%3E"
   />
-  <link rel="stylesheet" href="./styles.css?v=20261212-2" />
+  <link rel="stylesheet" href="./styles.css?v=20261212-4" />
 </head>
 <body>
   <!-- 慶祝彩紙畫布（抽中時短暫顯示） -->
@@ -40,7 +40,7 @@
         </span>
         <span class="brand-copy">
           <span class="brand-title">What to Eat</span>
-          <span class="brand-subtitle">今天吃什麼・轉盤＆拉霸抽籤</span>
+          <span class="brand-subtitle">竹北・三峽今天吃什麼</span>
         </span>
       </a>
 
@@ -73,7 +73,7 @@
   </header>
 
   <!-- ====================================================================== -->
-  <!-- 狀態與設定提示條（僅在離線／權限待設定／範例預覽時顯示）                 -->
+  <!-- 狀態與遷移提示條                                                        -->
   <!-- ====================================================================== -->
   <div class="container">
     <section id="status-banner" class="status-banner" hidden aria-live="polite">
@@ -94,7 +94,7 @@
       <div class="stage-top">
         <div class="stage-heading-wrap">
           <h1 id="stage-heading" class="page-title">下一餐吃什麼？轉一下就決定！</h1>
-          <p class="page-lead">挑好種類與預算，用大轉盤或拉霸機抽出今天的命定餐點。</p>
+          <p class="page-lead">選好竹北或三峽、早餐或午晚餐、挑麵食／飯食／炸物與預算，讓轉盤或拉霸機決定。</p>
         </div>
 
         <!-- 抽籤模式大切換 -->
@@ -110,7 +110,7 @@
             <span class="tab-emoji" aria-hidden="true">🍽️</span>
             <span class="tab-text">
               <strong>抽具體餐廳</strong>
-              <small>依種類與價格挑出餐廳</small>
+              <small>依地區、時段、種類與價格抽一家</small>
             </span>
           </button>
 
@@ -125,7 +125,7 @@
             <span class="tab-emoji" aria-hidden="true">🎲</span>
             <span class="tab-text">
               <strong>只抽餐點種類</strong>
-              <small>先決定想吃哪一種類型</small>
+              <small>先決定要吃麵食、飯食或炸物</small>
             </span>
           </button>
         </div>
@@ -133,28 +133,64 @@
 
       <!-- 篩選條件面板 -->
       <div class="filter-panel" id="filter-panel">
+        <!-- 地區分類（竹北 / 三峽） -->
+        <div class="filter-group" id="region-filter-group">
+          <div class="filter-label-row">
+            <span class="filter-label">📍 選擇地區</span>
+          </div>
+          <div class="segment-buttons" role="group" aria-label="選擇地區">
+            <button type="button" class="segment-btn region-btn is-active" data-region="all" id="filter-region-all">
+              全部地區
+            </button>
+            <button type="button" class="segment-btn region-btn" data-region="竹北" id="filter-region-zhubei">
+              📍 竹北
+            </button>
+            <button type="button" class="segment-btn region-btn" data-region="三峽" id="filter-region-sanxia">
+              📍 三峽
+            </button>
+          </div>
+        </div>
+
+        <!-- 用餐時段分類（早餐 / 午晚餐） -->
+        <div class="filter-group" id="meal-time-filter-group">
+          <div class="filter-label-row">
+            <span class="filter-label">🕒 用餐時段</span>
+          </div>
+          <div class="segment-buttons" role="group" aria-label="選擇用餐時段">
+            <button type="button" class="segment-btn meal-time-btn is-active" data-meal-time="all" id="filter-time-all">
+              全部時段
+            </button>
+            <button type="button" class="segment-btn meal-time-btn" data-meal-time="早餐" id="filter-time-breakfast">
+              ☀️ 早餐
+            </button>
+            <button type="button" class="segment-btn meal-time-btn" data-meal-time="午晚餐" id="filter-time-lunch-dinner">
+              🌙 午晚餐
+            </button>
+          </div>
+        </div>
+
         <!-- 價格分類（僅在「抽具體餐廳」顯示） -->
         <div class="filter-group" id="price-filter-group">
           <div class="filter-label-row">
             <span class="filter-label">💰 價格分類</span>
           </div>
-          <div class="price-buttons" role="group" aria-label="選擇價格分類">
-            <button type="button" class="price-btn is-active" data-price="all" id="filter-price-all">
+          <div class="segment-buttons" role="group" aria-label="選擇價格分類">
+            <button type="button" class="segment-btn price-btn is-active" data-price="all" id="filter-price-all">
               全部價格
             </button>
-            <button type="button" class="price-btn" data-price="under150" id="filter-price-under150">
+            <button type="button" class="segment-btn price-btn" data-price="under150" id="filter-price-under150">
               $150 以下
             </button>
-            <button type="button" class="price-btn" data-price="150to300" id="filter-price-150to300">
+            <button type="button" class="segment-btn price-btn" data-price="150to300" id="filter-price-150to300">
               $150 – $300
             </button>
           </div>
         </div>
 
-        <!-- 餐點種類（雙模式皆可篩選） -->
+        <!-- 餐點種類（麵食 / 飯食 / 炸物 + 自訂） -->
         <div class="filter-group">
           <div class="filter-label-row">
-            <span class="filter-label" id="category-filter-heading">🍜 挑選餐點種類（可複選）</span>
+            <span class="filter-label" id="category-filter-heading">🍜 餐點種類（不選代表全部，可複選）</span>
             <div class="filter-quick-actions">
               <button type="button" id="btn-cat-select-all" class="btn-link">全部選取</button>
               <span aria-hidden="true" class="dot-sep">·</span>
@@ -250,14 +286,22 @@
                 <span class="slot-bulb"></span>
               </div>
 
-              <!-- 副滾軸（種類與價位） -->
-              <div class="slot-sub-reels" id="slot-sub-reels">
+              <!-- 副滾軸（地區、時段、種類、價位四格） -->
+              <div class="slot-sub-reels slot-sub-reels-4" id="slot-sub-reels">
                 <div class="slot-sub-box">
-                  <span class="slot-sub-label">餐點種類</span>
+                  <span class="slot-sub-label">地區</span>
+                  <div class="slot-sub-value" id="slot-sub-region">準備中</div>
+                </div>
+                <div class="slot-sub-box">
+                  <span class="slot-sub-label">時段</span>
+                  <div class="slot-sub-value" id="slot-sub-time">準備中</div>
+                </div>
+                <div class="slot-sub-box">
+                  <span class="slot-sub-label">種類</span>
                   <div class="slot-sub-value" id="slot-sub-category">準備中</div>
                 </div>
                 <div class="slot-sub-box">
-                  <span class="slot-sub-label">價格分類</span>
+                  <span class="slot-sub-label">價格</span>
                   <div class="slot-sub-value" id="slot-sub-price">準備中</div>
                 </div>
               </div>
@@ -303,7 +347,7 @@
 
         <!-- 無候選資料時顯示的友善提示 -->
         <p id="machine-empty-hint" class="machine-empty-hint" hidden>
-          目前篩選條件下沒有符合的項目，請放寬價格或餐點種類，或新增一家新餐廳！
+          目前篩選條件下沒有符合的項目，請放寬地區、時段、價格或餐點種類，或新增一家新餐廳！
         </p>
       </div>
 
@@ -359,7 +403,7 @@
       </div>
 
       <!-- 清單搜尋與快速篩選列 -->
-      <div class="list-toolbar">
+      <div class="list-toolbar list-toolbar-4">
         <div class="search-box">
           <label for="list-search-input" class="sr-only">搜尋餐廳名稱、菜單品項或備註</label>
           <span class="search-icon" aria-hidden="true">🔍</span>
@@ -372,7 +416,21 @@
           />
         </div>
 
-        <div class="list-select-group">
+        <div class="list-select-group list-select-group-4">
+          <label for="list-filter-region" class="sr-only">依地區篩選清單</label>
+          <select id="list-filter-region" class="select-large">
+            <option value="all">全部地區</option>
+            <option value="竹北">📍 竹北</option>
+            <option value="三峽">📍 三峽</option>
+          </select>
+
+          <label for="list-filter-time" class="sr-only">依用餐時段篩選清單</label>
+          <select id="list-filter-time" class="select-large">
+            <option value="all">全部時段</option>
+            <option value="早餐">☀️ 早餐</option>
+            <option value="午晚餐">🌙 午晚餐</option>
+          </select>
+
           <label for="list-filter-category" class="sr-only">依餐點種類篩選清單</label>
           <select id="list-filter-category" class="select-large">
             <option value="all">全部餐點種類</option>
@@ -462,6 +520,46 @@
         </div>
 
         <div class="form-field">
+          <span class="form-label">地區 <span class="required-mark">*</span></span>
+          <div class="price-radio-grid">
+            <label class="price-radio-card">
+              <input type="radio" name="region" value="竹北" checked />
+              <span class="price-radio-body">
+                <strong>📍 竹北</strong>
+                <small>新竹竹北地區</small>
+              </span>
+            </label>
+            <label class="price-radio-card">
+              <input type="radio" name="region" value="三峽" />
+              <span class="price-radio-body">
+                <strong>📍 三峽</strong>
+                <small>新北三峽地區</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <span class="form-label">用餐時段 <span class="required-mark">*</span></span>
+          <div class="price-radio-grid">
+            <label class="price-radio-card">
+              <input type="radio" name="mealTime" value="早餐" />
+              <span class="price-radio-body">
+                <strong>☀️ 早餐</strong>
+                <small>早起元氣・吐司蛋餅</small>
+              </span>
+            </label>
+            <label class="price-radio-card">
+              <input type="radio" name="mealTime" value="午晚餐" checked />
+              <span class="price-radio-body">
+                <strong>🌙 午晚餐</strong>
+                <small>中午與晚餐正餐選擇</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-field">
           <label for="form-category" class="form-label">餐點種類 <span class="required-mark">*</span></label>
           <div class="category-input-row">
             <select id="form-category" class="select-large" required></select>
@@ -469,12 +567,12 @@
               type="text"
               id="form-new-category"
               class="input-large"
-              placeholder="或輸入新種類（例：泰式）"
-              maxlength="30"
+              placeholder="或輸入其他大類（選填）"
+              maxlength="12"
               aria-label="直接輸入新的餐點種類"
             />
           </div>
-          <p class="form-hint">若輸入了新種類，儲存餐廳時會自動建立該種類。</p>
+          <p class="form-hint">預設提供「麵食、飯食、炸物」三大類；若有需要也可以直接輸入新種類。</p>
         </div>
 
         <div class="form-field">
@@ -517,7 +615,7 @@
             </button>
           </div>
           <div id="menu-rows-container" class="menu-rows-container"></div>
-          <p class="form-hint">輸入餐點名稱與金額（例如：招牌豚骨拉麵 / 220），讓抽中時能馬上看到價格。</p>
+          <p class="form-hint">輸入餐點名稱與金額（例如：招牌牛肉麵 / 160），讓抽中時能馬上看到價格。</p>
         </div>
 
         <div class="form-field">
@@ -550,7 +648,7 @@
     <div class="modal-card modal-category">
       <button type="button" class="modal-close" data-close-modal="category-modal" aria-label="關閉視窗">✕</button>
       <h2 id="category-modal-title" class="modal-title">管理餐點種類</h2>
-      <p class="modal-desc">可新增常用餐點分類；刪除分類不會刪除已儲存的餐廳，但建議保留常用分類方便抽籤。</p>
+      <p class="modal-desc">系統預設為「麵食、飯食、炸物」三大類；若有額外需求也可新增或刪除自訂分類。</p>
 
       <form id="category-add-form" class="category-add-form">
         <label for="input-new-category-name" class="sr-only">新餐點種類名稱</label>
@@ -558,8 +656,8 @@
           type="text"
           id="input-new-category-name"
           class="input-large"
-          placeholder="輸入新種類，例如：泰式料理"
-          maxlength="30"
+          placeholder="輸入新種類，例如：鍋物"
+          maxlength="12"
           required
         />
         <button type="submit" class="btn btn-primary btn-lg">＋ 新增</button>
@@ -572,6 +670,6 @@
   <!-- Toast 通知容器 -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-  <script type="module" src="./app.js?v=20261212-2"></script>
+  <script type="module" src="./app.js?v=20261212-4"></script>
 </body>
 </html>
