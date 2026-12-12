@@ -1,0 +1,99 @@
+rules_version = '2';
+
+// ============================================================================
+// webset-594b3 合併版 Cloud Firestore Security Rules
+// ============================================================================
+// 本規則同時涵蓋兩個網站（互不干擾）：
+//   1. keypulse-hub  → `keyboard_news`（公開唯讀、禁止所有前端寫入）
+//   2. what-to-eat   → `meal_restaurants` & `meal_categories`
+//      （模式 A：公開唯讀可抽籤，僅限站主本人 Google 驗證登入後才可新增／編輯／刪除）
+//
+// 【重要設定步驟】
+//   貼上至 Firebase Console → Firestore Database → Rules 發佈前，
+//   請務必將下方 isOwner() 內的 "REPLACE_WITH_YOUR_GMAIL@gmail.com"
+//   改成你用來管理餐廳的 Google 帳號 Email（全小寫），再點「發佈」！
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------------
+    // 站主身分驗證（嚴格單一擁有者，防未授權寫入與 AI 自動化篡改）
+    // ------------------------------------------------------------------------
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == "REPLACE_WITH_YOUR_GMAIL@gmail.com";
+    }
+
+    function isValidHttpUrlOrEmpty(url) {
+      return url is string
+        && url.size() <= 500
+        && (url == "" || url.matches("^https?://.+"));
+    }
+
+    function isValidRestaurant(data) {
+      return data.keys().hasOnly([
+          "name",
+          "category",
+          "priceTier",
+          "mapUrl",
+          "menuItems",
+          "note",
+          "createdAt",
+          "updatedAt"
+        ])
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.category is string
+        && data.category.size() >= 1
+        && data.category.size() <= 30
+        && data.priceTier in ["under150", "150to300"]
+        && isValidHttpUrlOrEmpty(data.mapUrl)
+        && data.menuItems is list
+        && data.menuItems.size() <= 50
+        && data.note is string
+        && data.note.size() <= 500;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasOnly(["name", "createdAt"])
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 30;
+    }
+
+    // ------------------------------------------------------------------------
+    // 1. KeyPulse Hub：鍵盤情報公開唯讀集合（完整保留原有規則）
+    // ------------------------------------------------------------------------
+    match /keyboard_news/{newsId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // 2. What to Eat：餐廳口袋名單（模式 A：公開唯讀，僅站主可寫入）
+    // ------------------------------------------------------------------------
+    match /meal_restaurants/{restaurantId} {
+      allow read: if true;
+      allow create, update: if isOwner() && isValidRestaurant(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    // ------------------------------------------------------------------------
+    // 3. What to Eat：餐點種類集合（模式 A：公開唯讀，僅站主可寫入）
+    // ------------------------------------------------------------------------
+    match /meal_categories/{categoryId} {
+      allow read: if true;
+      allow create, update: if isOwner() && isValidCategory(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    // ------------------------------------------------------------------------
+    // 預設拒絕所有其他集合的讀取與寫入（OWASP Deny by Default）
+    // ------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

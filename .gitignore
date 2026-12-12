@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+serviceAccountKey.json
+*firebase-adminsdk*.json
+*service-account*.json
+*.pem
+*.key
+*.p12
+.DS_Store
+Thumbs.db
+node_modules/

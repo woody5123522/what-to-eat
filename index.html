@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' https://www.gstatic.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://apis.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://webset-594b3.firebaseapp.com https://accounts.google.com; connect-src 'self' https://firestore.googleapis.com https://firebaseappcheck.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.googleapis.com https://www.gstatic.com https://www.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self';"
+  />
+  <title>What to Eat｜今天吃什麼 — 轉盤與拉霸餐廳抽籤</title>
+  <meta
+    name="description"
+    content="幫你快速決定每一餐要吃什麼！支援依餐點種類與價格分類篩選，提供幸運大轉盤與趣味拉霸機雙重互動抽籤，完整收錄菜單價格並一鍵跳轉 Google 地圖。"
+  />
+  <meta name="theme-color" content="#FAF6F0" />
+  <link rel="stylesheet" href="./styles.css?v=20261212-1" />
+</head>
+<body>
+  <!-- 慶祝彩紙畫布（抽中時短暫顯示） -->
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+  <!-- ====================================================================== -->
+  <!-- 頂部導覽列                                                              -->
+  <!-- ====================================================================== -->
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a href="#top" class="brand" aria-label="What to Eat 今天吃什麼首頁">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="34" height="34" viewBox="0 0 36 36" fill="none">
+            <rect width="36" height="36" rx="12" fill="#E25B2D" />
+            <path d="M9 19C9 24.5 13 28 18 28C23 28 27 24.5 27 19H9Z" fill="#FFFDF9" />
+            <path d="M12.5 15.5L24.5 10" stroke="#FFFDF9" stroke-width="2.4" stroke-linecap="round" />
+            <path d="M12.5 12L25.5 14" stroke="#FFD699" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </span>
+        <span class="brand-copy">
+          <span class="brand-title">What to Eat</span>
+          <span class="brand-subtitle">今天吃什麼・轉盤＆拉霸抽籤</span>
+        </span>
+      </a>
+
+      <div class="header-controls">
+        <span id="sync-badge" class="sync-badge sync-badge-loading" role="status" aria-live="polite">
+          連線雲端中…
+        </span>
+
+        <button
+          type="button"
+          id="btn-sound-toggle"
+          class="btn btn-soft btn-header"
+          aria-pressed="true"
+          title="開關抽獎音效"
+        >
+          <span aria-hidden="true">🔊</span>
+          <span id="sound-toggle-label">音效開</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-auth-action"
+          class="btn btn-outline btn-header"
+        >
+          <span aria-hidden="true">🔐</span>
+          <span id="auth-btn-label">站主登入</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ====================================================================== -->
+  <!-- 狀態與設定提示條（僅在離線／權限待設定／範例預覽時顯示）                 -->
+  <!-- ====================================================================== -->
+  <div class="container">
+    <section id="status-banner" class="status-banner" hidden aria-live="polite">
+      <div class="status-banner-body">
+        <strong id="status-banner-title" class="status-banner-title">提示</strong>
+        <p id="status-banner-text" class="status-banner-text"></p>
+      </div>
+      <div class="status-banner-actions" id="status-banner-actions"></div>
+    </section>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- 主內容區                                                                -->
+  <!-- ====================================================================== -->
+  <main class="container page-main">
+    <!-- 1. 核心互動抽籤舞台 -->
+    <section class="stage-card" aria-labelledby="stage-heading">
+      <div class="stage-top">
+        <div class="stage-heading-wrap">
+          <h1 id="stage-heading" class="page-title">下一餐吃什麼？轉一下就決定！</h1>
+          <p class="page-lead">挑好種類與預算，用大轉盤或拉霸機抽出今天的命定餐點。</p>
+        </div>
+
+        <!-- 抽籤模式大切換 -->
+        <div class="mode-switcher" role="tablist" aria-label="抽籤模式切換">
+          <button
+            type="button"
+            role="tab"
+            id="tab-mode-restaurant"
+            class="mode-tab is-active"
+            aria-selected="true"
+            data-mode="restaurant"
+          >
+            <span class="tab-emoji" aria-hidden="true">🍽️</span>
+            <span class="tab-text">
+              <strong>抽具體餐廳</strong>
+              <small>依種類與價格挑出餐廳</small>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            id="tab-mode-category"
+            class="mode-tab"
+            aria-selected="false"
+            data-mode="category"
+          >
+            <span class="tab-emoji" aria-hidden="true">🎲</span>
+            <span class="tab-text">
+              <strong>只抽餐點種類</strong>
+              <small>先決定想吃哪一種類型</small>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 篩選條件面板 -->
+      <div class="filter-panel" id="filter-panel">
+        <!-- 價格分類（僅在「抽具體餐廳」顯示） -->
+        <div class="filter-group" id="price-filter-group">
+          <div class="filter-label-row">
+            <span class="filter-label">💰 價格分類</span>
+          </div>
+          <div class="price-buttons" role="group" aria-label="選擇價格分類">
+            <button type="button" class="price-btn is-active" data-price="all" id="filter-price-all">
+              全部價格
+            </button>
+            <button type="button" class="price-btn" data-price="under150" id="filter-price-under150">
+              $150 以下
+            </button>
+            <button type="button" class="price-btn" data-price="150to300" id="filter-price-150to300">
+              $150 – $300
+            </button>
+          </div>
+        </div>
+
+        <!-- 餐點種類（雙模式皆可篩選） -->
+        <div class="filter-group">
+          <div class="filter-label-row">
+            <span class="filter-label" id="category-filter-heading">🍜 挑選餐點種類（可複選）</span>
+            <div class="filter-quick-actions">
+              <button type="button" id="btn-cat-select-all" class="btn-link">全部選取</button>
+              <span aria-hidden="true" class="dot-sep">·</span>
+              <button type="button" id="btn-cat-clear" class="btn-link">重設</button>
+            </div>
+          </div>
+          <div id="draw-category-chips" class="chip-grid" role="group" aria-label="餐點種類篩選"></div>
+        </div>
+
+        <!-- 候選數量與不重複選項 -->
+        <div class="filter-summary-bar">
+          <div class="candidate-counter" id="candidate-counter" aria-live="polite">
+            目前候選：<strong>0</strong> 個選項
+          </div>
+          <label class="checkbox-large" for="chk-exclude-last">
+            <input type="checkbox" id="chk-exclude-last" checked />
+            <span>避免連續抽到同一個</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 機器類型切換（幸運大轉盤 vs 趣味拉霸機） -->
+      <div class="machine-switcher-wrap">
+        <div class="machine-switcher" role="tablist" aria-label="抽獎機樣式">
+          <button
+            type="button"
+            role="tab"
+            id="btn-machine-wheel"
+            class="machine-pill is-active"
+            aria-selected="true"
+            data-machine="wheel"
+          >
+            🎡 幸運大轉盤
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="btn-machine-slot"
+            class="machine-pill"
+            aria-selected="false"
+            data-machine="slot"
+          >
+            🎰 趣味拉霸機
+          </button>
+        </div>
+      </div>
+
+      <!-- 互動機台顯示區 -->
+      <div class="machine-arena">
+        <!-- (A) 幸運大轉盤 -->
+        <div id="wheel-stage" class="wheel-stage">
+          <div class="wheel-frame">
+            <div id="wheel-pointer" class="wheel-pointer" aria-hidden="true">
+              <svg width="46" height="54" viewBox="0 0 46 54" fill="none">
+                <path d="M23 52L4 16C1.5 11.2 4.9 4 10.6 4H35.4C41.1 4 44.5 11.2 42 16L23 52Z" fill="#E25B2D" stroke="#FFFFFF" stroke-width="4" />
+                <circle cx="23" cy="17" r="6" fill="#FFFDF9" />
+              </svg>
+            </div>
+            <canvas
+              id="wheel-canvas"
+              class="wheel-canvas"
+              width="900"
+              height="900"
+              aria-label="餐廳與餐點種類幸運轉盤"
+            ></canvas>
+            <button
+              type="button"
+              id="btn-wheel-center"
+              class="wheel-center-btn"
+              aria-label="點擊中心按鈕開始轉動轉盤"
+            >
+              GO!
+            </button>
+          </div>
+
+          <button type="button" id="btn-spin-wheel" class="btn btn-primary btn-giant">
+            🎡 開始轉轉盤！
+          </button>
+        </div>
+
+        <!-- (B) 趣味拉霸機 -->
+        <div id="slot-stage" class="slot-stage" hidden>
+          <div class="slot-assembly">
+            <div class="slot-cabinet" id="slot-cabinet">
+              <!-- 頂部暖燈跑馬條 -->
+              <div class="slot-marquee" aria-hidden="true">
+                <span class="slot-bulb"></span>
+                <span class="slot-bulb"></span>
+                <span class="slot-bulb"></span>
+                <span class="slot-marquee-title" id="slot-marquee-title">LUCKY MEAL SLOT</span>
+                <span class="slot-bulb"></span>
+                <span class="slot-bulb"></span>
+                <span class="slot-bulb"></span>
+              </div>
+
+              <!-- 副滾軸（種類與價位） -->
+              <div class="slot-sub-reels" id="slot-sub-reels">
+                <div class="slot-sub-box">
+                  <span class="slot-sub-label">餐點種類</span>
+                  <div class="slot-sub-value" id="slot-sub-category">準備中</div>
+                </div>
+                <div class="slot-sub-box">
+                  <span class="slot-sub-label">價格分類</span>
+                  <div class="slot-sub-value" id="slot-sub-price">準備中</div>
+                </div>
+              </div>
+
+              <!-- 超大主滾軸視窗 -->
+              <div class="slot-window" aria-live="polite">
+                <div class="slot-fade-top" aria-hidden="true"></div>
+                <div class="slot-center-highlight" aria-hidden="true"></div>
+                <div class="slot-fade-bottom" aria-hidden="true"></div>
+
+                <div class="slot-reel-viewport" id="slot-reel-viewport">
+                  <div class="slot-reel-track" id="slot-reel-track">
+                    <div class="slot-reel-item is-center">按下拉桿開抽！</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="slot-tray" aria-hidden="true">
+                <span>點擊右側拉桿或下方大按鈕開始拉霸</span>
+              </div>
+            </div>
+
+            <!-- 實體感互動拉桿 -->
+            <button
+              type="button"
+              id="btn-slot-lever"
+              class="slot-lever"
+              aria-label="拉下拉霸機拉桿開始抽籤"
+              title="點我下拉拉桿！"
+            >
+              <span class="lever-base" aria-hidden="true"></span>
+              <span class="lever-arm" aria-hidden="true">
+                <span class="lever-shaft"></span>
+                <span class="lever-knob">拉</span>
+              </span>
+            </button>
+          </div>
+
+          <button type="button" id="btn-spin-slot" class="btn btn-primary btn-giant">
+            🎰 拉下拉桿開抽！
+          </button>
+        </div>
+
+        <!-- 無候選資料時顯示的友善提示 -->
+        <p id="machine-empty-hint" class="machine-empty-hint" hidden>
+          目前篩選條件下沒有符合的項目，請放寬價格或餐點種類，或新增一家新餐廳！
+        </p>
+      </div>
+
+      <!-- 最近一次抽中快速回顧列 -->
+      <div id="last-result-bar" class="last-result-bar" hidden>
+        <div class="last-result-info">
+          <span class="last-result-tag">上次抽中</span>
+          <strong id="last-result-name" class="last-result-name"></strong>
+          <span id="last-result-meta" class="last-result-meta"></span>
+        </div>
+        <div class="last-result-actions">
+          <button type="button" id="btn-reopen-result" class="btn btn-soft">查看菜單與詳情</button>
+          <a
+            id="last-result-map-link"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-map"
+            hidden
+          >
+            📍 開啟地圖
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================== -->
+    <!-- 2. 我的口袋餐廳清單與管理區                                             -->
+    <!-- ====================================================================== -->
+    <section class="list-section" aria-labelledby="list-heading">
+      <div class="list-header">
+        <div>
+          <h2 id="list-heading" class="section-title">
+            我的口袋餐廳
+            <span id="restaurant-total-badge" class="count-pill">0 家</span>
+          </h2>
+          <p class="section-subtitle" id="list-mode-note">
+            免登入即可瀏覽清單、看菜單價格與直接抽籤；管理餐廳請點右上角「站主登入」。
+          </p>
+        </div>
+
+        <div class="list-header-actions">
+          <button type="button" id="btn-seed-demo" class="btn btn-soft" hidden>
+            ✨ 匯入範例餐廳到雲端
+          </button>
+          <button type="button" id="btn-manage-categories" class="btn btn-outline">
+            🏷️ 管理種類
+          </button>
+          <button type="button" id="btn-add-restaurant" class="btn btn-primary btn-lg">
+            ＋ 新增餐廳
+          </button>
+        </div>
+      </div>
+
+      <!-- 清單搜尋與快速篩選列 -->
+      <div class="list-toolbar">
+        <div class="search-box">
+          <label for="list-search-input" class="sr-only">搜尋餐廳名稱、菜單品項或備註</label>
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input
+            type="search"
+            id="list-search-input"
+            class="input-large search-input"
+            placeholder="搜尋餐廳、菜單品項或備註…"
+            maxlength="80"
+          />
+        </div>
+
+        <div class="list-select-group">
+          <label for="list-filter-category" class="sr-only">依餐點種類篩選清單</label>
+          <select id="list-filter-category" class="select-large">
+            <option value="all">全部餐點種類</option>
+          </select>
+
+          <label for="list-filter-price" class="sr-only">依價格分類篩選清單</label>
+          <select id="list-filter-price" class="select-large">
+            <option value="all">全部價格分類</option>
+            <option value="under150">$150 以下</option>
+            <option value="150to300">$150 – $300</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 餐廳卡片網格 -->
+      <div id="restaurant-grid" class="restaurant-grid" aria-live="polite"></div>
+
+      <!-- 空清單提示 -->
+      <div id="list-empty-state" class="empty-state" hidden>
+        <p class="empty-state-emoji" aria-hidden="true">🍱</p>
+        <h3 class="empty-state-title">找不到符合條件的餐廳</h3>
+        <p class="empty-state-desc">試試切換其他篩選條件，或點擊上方「＋ 新增餐廳」加入你的口袋名單。</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ====================================================================== -->
+  <!-- 頁尾與隱私安全說明                                                      -->
+  <!-- ====================================================================== -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>
+        <strong>What to Eat｜今天吃什麼</strong> · GitHub Pages × Cloud Firestore 雲端同步
+      </p>
+      <p class="footer-privacy">
+        本站不蒐集訪客個人資料、不使用廣告或追蹤 Cookie；餐廳增刪修改僅限站主透過 Google 驗證並由伺服端 Firestore Rules 保護。
+      </p>
+    </div>
+  </footer>
+
+  <!-- ====================================================================== -->
+  <!-- Modal 1：抽中結果揭曉大視窗                                             -->
+  <!-- ====================================================================== -->
+  <div id="result-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="result-modal-title">
+    <div class="modal-card modal-result">
+      <button type="button" class="modal-close" data-close-modal="result-modal" aria-label="關閉視窗">✕</button>
+      <div class="result-badge-row" id="result-modal-badges"></div>
+      <p class="result-eyebrow" id="result-modal-eyebrow">🎉 今天就吃這家！</p>
+      <h2 id="result-modal-title" class="result-title">餐廳名稱</h2>
+
+      <!-- 菜單與價格明細區（抽中餐廳時顯示） -->
+      <div id="result-menu-section" class="result-menu-section" hidden>
+        <h3 class="result-section-label">📋 菜單與價格</h3>
+        <ul id="result-menu-list" class="result-menu-list"></ul>
+        <p id="result-note-box" class="result-note-box" hidden></p>
+      </div>
+
+      <!-- 抽中種類時的補充說明 -->
+      <p id="result-category-desc" class="result-category-desc" hidden></p>
+
+      <!-- 大按鈕操作列 -->
+      <div class="result-modal-actions" id="result-modal-actions"></div>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- Modal 2：新增 / 編輯餐廳表單                                            -->
+  <!-- ====================================================================== -->
+  <div id="restaurant-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="restaurant-modal-title">
+    <div class="modal-card modal-form">
+      <button type="button" class="modal-close" data-close-modal="restaurant-modal" aria-label="關閉視窗">✕</button>
+      <h2 id="restaurant-modal-title" class="modal-title">新增口袋餐廳</h2>
+
+      <form id="restaurant-form" novalidate>
+        <input type="hidden" id="form-restaurant-id" value="" />
+
+        <div class="form-field">
+          <label for="form-name" class="form-label">餐廳名稱 <span class="required-mark">*</span></label>
+          <input
+            type="text"
+            id="form-name"
+            class="input-large"
+            placeholder="例如：阿明招牌排骨飯"
+            maxlength="80"
+            required
+          />
+        </div>
+
+        <div class="form-field">
+          <label for="form-category" class="form-label">餐點種類 <span class="required-mark">*</span></label>
+          <div class="category-input-row">
+            <select id="form-category" class="select-large" required></select>
+            <input
+              type="text"
+              id="form-new-category"
+              class="input-large"
+              placeholder="或輸入新種類（例：泰式）"
+              maxlength="30"
+              aria-label="直接輸入新的餐點種類"
+            />
+          </div>
+          <p class="form-hint">若輸入了新種類，儲存餐廳時會自動建立該種類。</p>
+        </div>
+
+        <div class="form-field">
+          <span class="form-label">價格分類 <span class="required-mark">*</span></span>
+          <div class="price-radio-grid">
+            <label class="price-radio-card">
+              <input type="radio" name="priceTier" value="under150" checked />
+              <span class="price-radio-body">
+                <strong>$150 以下</strong>
+                <small>日常平價・銅板美食</small>
+              </span>
+            </label>
+            <label class="price-radio-card">
+              <input type="radio" name="priceTier" value="150to300" />
+              <span class="price-radio-body">
+                <strong>$150 – $300</strong>
+                <small>豐盛正餐・小聚一下</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="form-map-url" class="form-label">Google Maps 網址</label>
+          <input
+            type="url"
+            id="form-map-url"
+            class="input-large"
+            placeholder="貼上 https://maps.app.goo.gl/... 或 Google 地圖連結"
+            maxlength="500"
+          />
+          <p class="form-hint">僅接受 http:// 或 https:// 網址；若留空，抽中後仍會自動提供 Google 地圖搜尋連結。</p>
+        </div>
+
+        <div class="form-field">
+          <div class="menu-builder-header">
+            <span class="form-label">菜單與價格</span>
+            <button type="button" id="btn-add-menu-row" class="btn btn-soft btn-sm">
+              ＋ 新增一道菜
+            </button>
+          </div>
+          <div id="menu-rows-container" class="menu-rows-container"></div>
+          <p class="form-hint">輸入餐點名稱與金額（例如：招牌豚骨拉麵 / 220），讓抽中時能馬上看到價格。</p>
+        </div>
+
+        <div class="form-field">
+          <label for="form-note" class="form-label">其他描述 / 備註（選填）</label>
+          <textarea
+            id="form-note"
+            class="textarea-large"
+            rows="3"
+            maxlength="500"
+            placeholder="例如：週一公休、內用免費加麵加湯、必點蒜香雞腿"
+          ></textarea>
+        </div>
+
+        <div class="form-actions">
+          <button type="button" class="btn btn-outline btn-lg" data-close-modal="restaurant-modal">取消</button>
+          <button type="submit" id="btn-submit-restaurant" class="btn btn-primary btn-lg">
+            💾 儲存餐廳
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- Modal 3：管理餐點種類                                                   -->
+  <!-- ====================================================================== -->
+  <div id="category-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="category-modal-title">
+    <div class="modal-card modal-category">
+      <button type="button" class="modal-close" data-close-modal="category-modal" aria-label="關閉視窗">✕</button>
+      <h2 id="category-modal-title" class="modal-title">管理餐點種類</h2>
+      <p class="modal-desc">可新增常用餐點分類；刪除分類不會刪除已儲存的餐廳，但建議保留常用分類方便抽籤。</p>
+
+      <form id="category-add-form" class="category-add-form">
+        <label for="input-new-category-name" class="sr-only">新餐點種類名稱</label>
+        <input
+          type="text"
+          id="input-new-category-name"
+          class="input-large"
+          placeholder="輸入新種類，例如：泰式料理"
+          maxlength="30"
+          required
+        />
+        <button type="submit" class="btn btn-primary btn-lg">＋ 新增</button>
+      </form>
+
+      <ul id="category-manage-list" class="category-manage-list"></ul>
+    </div>
+  </div>
+
+  <!-- Toast 通知容器 -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="./app.js?v=20261212-1"></script>
+</body>
+</html>
